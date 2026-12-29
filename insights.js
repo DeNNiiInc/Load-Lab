@@ -1,0 +1,156 @@
+import { usersAt, validate, defaults } from './model.js';
+
+function number(value, max = 3600000) {
+  if (!Number.isFinite(value) || value < 0 || value > max)
+    throw Error('Missing or out-of-range capture timing.');
+  return Math.round(value);
+}
+
+// Keep only aggregate observations. No headers, bodies, paths, cookies or query strings.
+export function readObservation(source) {
+  let entry = source;
+  if (source?.log) {
+    const { pages, entries } = source.log;
+    if (!Array.isArray(entries) || !entries.length || entries.length > 25000 || pages?.length !== 1)
+      throw Error('Choose a HAR with one page and up to 25,000 requests.');
+    const page = pages[0];
+    const records = entries.filter((r) => !r.pageref || r.pageref === page.id);
+    const start = Date.parse(page.startedDateTime);
+    const end = number(page.pageTimings?.onLoad);
+    const destination = (r) =>
+      r.request?.headers?.find((h) => h.name?.toLowerCase() === 'sec-fetch-dest')?.value;
+    const documents = records
+      .filter(
+        (r) =>
+          !['frame', 'iframe'].includes(destination(r)) &&
+          (r._resourceType === 'document' ||
+            destination(r) === 'document' ||
+            (!r._resourceType && r.response?.content?.mimeType?.startsWith('text/html'))),
+      )
+      .sort((a, b) => Date.parse(a.startedDateTime) - Date.parse(b.startedDateTime));
+    const urlOf = (r) => new URL(r.request.url).href.split('#')[0];
+    const ambiguous = () => {
+      throw Error(
+        'Cannot identify the main page. Import one navigation with a clear document start and redirect chain.',
+      );
+    };
+    if (!documents.length || documents.some((r) => !Number.isFinite(Date.parse(r.startedDateTime))))
+      ambiguous();
+    let document = documents[0];
+    if (
+      documents[1]?.startedDateTime &&
+      Date.parse(documents[1].startedDateTime) === Date.parse(document.startedDateTime)
+    )
+      ambiguous();
+    if (
+      /^https?:\/\//i.test(page.title || '') &&
+      !documents.some((r) => urlOf(r) === new URL(page.title).href.split('#')[0])
+    )
+      ambiguous();
+    const chain = new Set();
+    while (document.response?.status >= 300 && document.response.status < 400) {
+      if (!document.response.redirectURL || chain.has(document)) ambiguous();
+      chain.add(document);
+      const redirect = new URL(document.response.redirectURL, document.request.url).href.split('#')[0];
+      const matches = documents.filter(
+        (r) =>
+          urlOf(r) === redirect && Date.parse(r.startedDateTime) >= Date.parse(document.startedDateTime),
+      );
+      if (matches.length !== 1) ambiguous();
+      document = matches[0];
+    }
+    chain.add(document);
+    if (
+      /^https?:\/\//i.test(page.title || '') &&
+      ![...chain].some((r) => urlOf(r) === new URL(page.title).href.split('#')[0])
+    )
+      ambiguous();
+    if (Date.parse(document.startedDateTime) > start + end) ambiguous();
+    if (document.response?.status !== 200)
+      throw Error('The main page must have a successful HTTP 200 response.');
+    const resources = records.filter(
+      (r) =>
+        !chain.has(r) &&
+        r.time >= 0 &&
+        Date.parse(r.startedDateTime) + r.time <= start + end &&
+        Date.parse(r.startedDateTime) >= start,
+    );
+    entry = {
+      origin: document.request.url,
+      observed: page.startedDateTime,
+      status: document.response.status,
+      loadMs: end,
+      domMs: page.pageTimings.onContentLoad >= 0 ? page.pageTimings.onContentLoad : null,
+      ttfbMs: null,
+      resources: resources.map((r) => ({
+        ms: r.time,
+        bytes: r.response?._transferSize > 0 ? r.response._transferSize : null,
+      })),
+    };
+  }
+  if (
+    !entry ||
+    typeof entry.origin !== 'string' ||
+    typeof entry.observed !== 'string' ||
+    !Number.isFinite(Date.parse(entry.observed)) ||
+    !Array.isArray(entry.resources) ||
+    entry.resources.length > 25000 ||
+    entry.status !== 200
+  )
+    throw Error('Choose a successful Load Lab observation or a single-page browser HAR.');
+  const url = new URL(entry.origin);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.host.length > 255)
+    throw Error('Expected an HTTP site without credentials.');
+  const loadMs = number(entry.loadMs);
+  if (loadMs < 1) throw Error('The capture is missing a positive page load time.');
+  const optional = (value) => (value == null ? null : number(value, loadMs));
+  const durations = entry.resources.map((r) => number(r.ms)).sort((a, b) => a - b);
+  const sizes = entry.resources.filter((r) => r.bytes != null).map((r) => number(r.bytes, 1e10));
+  return {
+    origin: url.origin,
+    observed: new Date(entry.observed).toISOString(),
+    status: 200,
+    loadMs,
+    domMs: optional(entry.domMs),
+    ttfbMs: optional(entry.ttfbMs),
+    resources: durations.length,
+    resourceP95: durations[Math.ceil(durations.length * 0.95) - 1] ?? null,
+    knownBytes: sizes.reduce((a, b) => a + b, 0),
+    knownSizes: sizes.length,
+  };
+}
+
+// Discrete 100 ms scheduling steps. This pure calculation does no I/O and has no endpoint.
+export function modelVisits(observation, settings) {
+  const { pattern, users, think, duration } = validate({ ...defaults, ...settings });
+  const ms = number(observation.loadMs);
+  if (!ms) throw Error('Page load time is required.');
+  const end = duration * 1000,
+    ready = Array(users).fill(0);
+  let started = 0,
+    completed = 0;
+  const perSecond = Array(duration).fill(0);
+  for (let t = 0; t < end; t += 100) {
+    const scheduled = usersAt({ pattern, users }, t / end);
+    for (let i = 0; i < scheduled; i++)
+      if (t >= ready[i]) {
+        started++;
+        ready[i] = t + ms + think;
+        if (t + ms <= end) {
+          completed++;
+          perSecond[Math.min(duration - 1, Math.floor((t + ms) / 1000))]++;
+        }
+      }
+  }
+  return {
+    mode: 'Offline estimate at constant page time',
+    pattern,
+    users,
+    think,
+    duration,
+    started,
+    completed,
+    unfinished: started - completed,
+    perSecond,
+  };
+}

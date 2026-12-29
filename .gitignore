@@ -1,3 +1,13 @@
 node_modules/
 deploy-config.json
 .env
+.100x/
+.unslop/
+test-results/
+.lab-data/
+accounts.json
+*.key
+*.jwe
+policy.json
+.snapshot-*/
+*.sqlite*

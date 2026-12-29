@@ -1,0 +1,37 @@
+# made by 100x verify mutate
+# command: node --test test/domains.test.js
+# defect: domains.js:95 edit: accept a mismatched TXT value
+# exit: 1
+# digest: 880fa5580d9509e9
+FAIL  ownership. a planted defect made the check fail at domains.js:95: edit: accept a mismatched TXT value (exit 1)
+✔ exact host and delegated reference are validated before issuing a DNS challenge (2.8027ms)
+✖ only exact active DNS proof verifies and revocation wins a race (1.4856ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.3935
+
+✖ failing tests:
+
+test at test\domains.test.js:33:1
+✖ only exact active DNS proof verifies and revocation wins a race (1.4856ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'verified'
+  - 'pending'
+  
+      at TestContext.<anonymous> (file://<project>/test/domains.test.js:53:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:969:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'verified',
+    expected: 'pending',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

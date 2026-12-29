@@ -1,0 +1,36 @@
+# made by 100x verify mutate
+# command: node --test test/engine.test.js
+# defect: model.js:31 edit: accept one excess user
+# exit: 1
+# digest: 0496897ed6fc5c02
+FAIL  bounds. a planted defect made the check fail at model.js:31: edit: accept one excess user (exit 1)
+✖ closed schema, routes and workload limits (1.275ms)
+✔ the preview and scheduler share deterministic integer users (0.3487ms)
+✔ nearest ranks, bytes, errors and cancellations reconcile (0.2621ms)
+✔ pause freezes time, stop drains once and rejects stale commands (225.6735ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 291.4761
+
+✖ failing tests:
+
+test at test\engine.test.js:7:1
+✖ closed schema, routes and workload limits (1.275ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file://<project>/test/engine.test.js:17:14)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1397:25)
+      at Test.start (node:internal/test_runner/test:1257:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }

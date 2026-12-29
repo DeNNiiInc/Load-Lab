@@ -1,0 +1,178 @@
+{
+  "origin": "https://corporatetech.com.au",
+  "observed": "2026-12-29T07:00:09.780Z",
+  "ttfbMs": 3361,
+  "loadMs": 5178,
+  "domMs": 4122,
+  "resources": [
+    {
+      "ms": 38,
+      "bytes": 451
+    },
+    {
+      "ms": 432,
+      "bytes": 1141
+    },
+    {
+      "ms": 29,
+      "bytes": 6753
+    },
+    {
+      "ms": 27,
+      "bytes": 2049
+    },
+    {
+      "ms": 40,
+      "bytes": 761
+    },
+    {
+      "ms": 542,
+      "bytes": null
+    },
+    {
+      "ms": 760,
+      "bytes": 69148
+    },
+    {
+      "ms": 39,
+      "bytes": 7914
+    },
+    {
+      "ms": 52,
+      "bytes": 1506
+    },
+    {
+      "ms": 38,
+      "bytes": 72080
+    },
+    {
+      "ms": 38,
+      "bytes": 65538
+    },
+    {
+      "ms": 58,
+      "bytes": 961
+    },
+    {
+      "ms": 67,
+      "bytes": 1873
+    },
+    {
+      "ms": 461,
+      "bytes": 137519
+    },
+    {
+      "ms": 466,
+      "bytes": 3474
+    },
+    {
+      "ms": 58,
+      "bytes": null
+    },
+    {
+      "ms": 82,
+      "bytes": 30719
+    },
+    {
+      "ms": 100,
+      "bytes": 6816
+    },
+    {
+      "ms": 100,
+      "bytes": null
+    },
+    {
+      "ms": 123,
+      "bytes": 21708
+    },
+    {
+      "ms": 324,
+      "bytes": null
+    },
+    {
+      "ms": 306,
+      "bytes": null
+    },
+    {
+      "ms": 410,
+      "bytes": null
+    },
+    {
+      "ms": 297,
+      "bytes": null
+    },
+    {
+      "ms": 102,
+      "bytes": 201431
+    },
+    {
+      "ms": 9,
+      "bytes": 5482
+    },
+    {
+      "ms": 309,
+      "bytes": null
+    },
+    {
+      "ms": 155,
+      "bytes": null
+    },
+    {
+      "ms": 243,
+      "bytes": null
+    },
+    {
+      "ms": 436,
+      "bytes": null
+    },
+    {
+      "ms": 205,
+      "bytes": 3350
+    },
+    {
+      "ms": 180,
+      "bytes": null
+    },
+    {
+      "ms": 215,
+      "bytes": null
+    },
+    {
+      "ms": 32,
+      "bytes": 5174
+    },
+    {
+      "ms": 191,
+      "bytes": 346
+    },
+    {
+      "ms": 102,
+      "bytes": 342
+    },
+    {
+      "ms": 402,
+      "bytes": 342
+    },
+    {
+      "ms": 102,
+      "bytes": 3355
+    },
+    {
+      "ms": 96,
+      "bytes": null
+    },
+    {
+      "ms": 128,
+      "bytes": null
+    },
+    {
+      "ms": 96,
+      "bytes": 342
+    },
+    {
+      "ms": 209,
+      "bytes": 342
+    }
+  ],
+  "status": 200
+}

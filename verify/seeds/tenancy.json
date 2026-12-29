@@ -1,0 +1,1 @@
+[{"file":"enterprise.js","find":"payload.tid !== tenant","replace":"false","why":"skip signed tenant binding"},{"file":"enterprise.js","find":"meta.mac !== mac()","replace":"false","why":"skip audit integrity"},{"file":"supervisor.js","find":"500 * 2 ** (failures - 1)","replace":"0","why":"Restart delay should throttle child restarts"}]

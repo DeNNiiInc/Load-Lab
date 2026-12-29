@@ -1,0 +1,1 @@
+[{"file":"model.js","find":"s.status !== 'cancelled'","replace":"s.status !== 'missing'","why":"count cancellations"}]

@@ -1,1317 +1,973 @@
-// ===================================
-// UTILITY FUNCTIONS
-// ===================================
-function calculatePercentile(arr, percentile) {
-  if (arr.length === 0) return 0;
-  const sorted = [...arr].sort((a, b) => a - b);
-  const index = Math.ceil((percentile / 100) * sorted.length) - 1;
-  return sorted[Math.max(0, index)];
+import { defaults, patterns, targets, usersAt, validate } from './model.js';
+import { readObservation, modelVisits } from './insights.js';
+const $ = (id) => document.getElementById(id);
+const text = (id, value) => ($(id).textContent = value);
+function element(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  return node;
 }
-
-function categorizeError(statusCode, errorMessage) {
-  if (statusCode >= 400 && statusCode < 500) return "4xx";
-  if (statusCode >= 500) return "5xx";
-  if (errorMessage && errorMessage.includes("timeout")) return "timeout";
-  return "network";
+function message(value = '') {
+  text('error', value);
+  $('error').hidden = !value;
 }
-
-function formatBytes(bytes) {
-  if (bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
+function read(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
-
-// ===================================
-// MAIN STRESS TESTING TOOL CLASS
-// ===================================
-class StressTestingTool {
-  constructor() {
-    this.config = {
-      targetUrl: "",
-      userCount: 100,
-      duration: 60,
-      trafficPattern: "steady",
-      httpMethod: "GET",
-      customHeaders: {},
-      requestBody: null,
-      thinkTime: 1000,
-      proxyUrl:
-        window.location.protocol.startsWith('http')
-          ? window.location.origin
-          : "http://localhost:3000",
-
-      // Crawler settings
-      crawlerEnabled: false,
-      crawlDepth: 2,
-      linksPerPage: 10,
-      stayOnDomain: true,
-    };
-
-    this.state = {
-      status: "idle",
-      startTime: null,
-      pauseTime: null,
-      elapsedTime: 0,
-      activeUsers: 0,
-      totalRequests: 0,
-      successfulRequests: 0,
-      failedRequests: 0,
-      responseTimes: [],
-      requestsPerSecond: [],
-      workers: [], // Web Worker instances
-      workerStats: new Map(), // Stats per worker
-      pageLoadTimes: [], // All page load times for percentiles
-      totalAssetRequests: 0,
-      updateInterval: null,
-      chartUpdateInterval: null,
-      userErrorData: [],
-      errorThreshold: null,
-      lastUiUpdate: 0,
-      visitedUrls: new Set(),
-
-      // Enhanced metrics
-      errorsByCategory: {
-        "4xx": 0,
-        "5xx": 0,
-        timeout: 0,
-        network: 0,
-      },
-      totalBytesSent: 0,
-      totalBytesReceived: 0,
-      requestHistory: [],
-
-      // Percentile tracking
-      percentiles: {
-        p50: 0,
-        p95: 0,
-        p99: 0,
-      },
-    };
-
-    this.charts = {
-      rps: null,
-      responseTime: null,
-      userError: null,
-    };
-
-    // Test presets
-    this.presets = {
-      light: { userCount: 10, duration: 30, trafficPattern: "steady" },
-      medium: { userCount: 100, duration: 60, trafficPattern: "random" },
-      heavy: { userCount: 500, duration: 120, trafficPattern: "rampup" },
-      spike: { userCount: 200, duration: 60, trafficPattern: "burst" },
-    };
-
-    this.init();
-  }
-
-  init() {
-    this.bindElements();
-    this.attachEventListeners();
-    this.initializeCharts();
-    this.loadTheme();
-    this.loadSavedConfigs();
-    this.setupKeyboardShortcuts();
-    this.fetchGitInfo();
-  }
-
-  bindElements() {
-    // Form inputs
-    this.elements = {
-      targetUrl: document.getElementById("targetUrl"),
-      userCount: document.getElementById("userCount"),
-      userCountValue: document.getElementById("userCountValue"),
-      duration: document.getElementById("duration"),
-      durationValue: document.getElementById("durationValue"),
-      trafficPattern: document.getElementById("trafficPattern"),
-      httpMethod: document.getElementById("httpMethod"),
-      customHeaders: document.getElementById("customHeaders"),
-      requestBody: document.getElementById("requestBody"),
-      thinkTime: document.getElementById("thinkTime"),
-      thinkTimeValue: document.getElementById("thinkTimeValue"),
-
-      // Crawler controls
-      crawlerEnabled: document.getElementById("crawlerEnabled"),
-      crawlDepth: document.getElementById("crawlDepth"),
-      crawlDepthValue: document.getElementById("crawlDepthValue"),
-      linksPerPage: document.getElementById("linksPerPage"),
-      linksPerPageValue: document.getElementById("linksPerPageValue"),
-
-      // Controls
-      startBtn: document.getElementById("startBtn"),
-      pauseBtn: document.getElementById("pauseBtn"),
-      stopBtn: document.getElementById("stopBtn"),
-      statusBadge: document.getElementById("statusBadge"),
-      progressBar: document.getElementById("progressBar"),
-
-      // Statistics
-      elapsedTime: document.getElementById("elapsedTime"),
-      remainingTime: document.getElementById("remainingTime"),
-      activeUsers: document.getElementById("activeUsers"),
-      totalRequests: document.getElementById("totalRequests"),
-      requestsPerSec: document.getElementById("requestsPerSec"),
-      successRate: document.getElementById("successRate"),
-      failedRequests: document.getElementById("failedRequests"),
-      avgResponseTime: document.getElementById("avgResponseTime"),
-
-      // Enhanced metrics
-      p50ResponseTime: document.getElementById("p50ResponseTime"),
-      p95ResponseTime: document.getElementById("p95ResponseTime"),
-      p99ResponseTime: document.getElementById("p99ResponseTime"),
-      errors4xx: document.getElementById("errors4xx"),
-      errors5xx: document.getElementById("errors5xx"),
-      errorsTimeout: document.getElementById("errorsTimeout"),
-      errorsNetwork: document.getElementById("errorsNetwork"),
-      totalBandwidth: document.getElementById("totalBandwidth"),
-
-      // Page Load Simulation
-      simulateAssets: document.getElementById("simulateAssets"),
-      pageLoadSection: document.getElementById("pageLoadSection"),
-      avgPageLoadTime: document.getElementById("avgPageLoadTime"),
-      totalAssetRequests: document.getElementById("totalAssetRequests"),
-
-      // Request history
-      requestHistoryBody: document.getElementById("requestHistoryBody"),
-
-      // Results
-      resultsPanel: document.getElementById("resultsPanel"),
-      resultsTableBody: document.getElementById("resultsTableBody"),
-      exportJsonBtn: document.getElementById("exportJsonBtn"),
-      exportCsvBtn: document.getElementById("exportCsvBtn"),
-
-      // Advanced options
-      advancedToggle: document.getElementById("advancedToggle"),
-      advancedContent: document.getElementById("advancedContent"),
-
-      // Theme & presets
-      themeToggle: document.getElementById("themeToggle"),
-      presetSelect: document.getElementById("presetSelect"),
-      saveConfigBtn: document.getElementById("saveConfigBtn"),
-
-      // Git Info
-      gitInfo: document.getElementById("gitInfo"),
-      gitCommit: document.getElementById("gitCommit"),
-      gitDate: document.getElementById("gitDate"),
-    };
-  }
-
-  attachEventListeners() {
-    // Range inputs
-    this.elements.userCount.addEventListener("input", (e) => {
-      this.elements.userCountValue.textContent = e.target.value;
-    });
-
-    this.elements.duration.addEventListener("input", (e) => {
-      this.elements.durationValue.textContent = e.target.value;
-    });
-
-    this.elements.thinkTime.addEventListener("input", (e) => {
-      this.elements.thinkTimeValue.textContent = e.target.value;
-    });
-
-    if (this.elements.crawlDepth) {
-      this.elements.crawlDepth.addEventListener("input", (e) => {
-        this.elements.crawlDepthValue.textContent = e.target.value;
-      });
-    }
-
-    if (this.elements.linksPerPage) {
-      this.elements.linksPerPage.addEventListener("input", (e) => {
-        this.elements.linksPerPageValue.textContent = e.target.value;
-      });
-    }
-
-    // Control buttons
-    this.elements.startBtn.addEventListener("click", () => this.startTest());
-    this.elements.pauseBtn.addEventListener("click", () => this.pauseTest());
-    this.elements.stopBtn.addEventListener("click", () => this.stopTest());
-
-    // Export buttons
-    this.elements.exportJsonBtn.addEventListener("click", () =>
-      this.exportResults("json")
-    );
-    this.elements.exportCsvBtn.addEventListener("click", () =>
-      this.exportResults("csv")
-    );
-
-    // Advanced options accordion
-    this.elements.advancedToggle.addEventListener("click", () => {
-      this.elements.advancedToggle.classList.toggle("active");
-      this.elements.advancedContent.classList.toggle("active");
-    });
-
-    // Theme toggle
-    if (this.elements.themeToggle) {
-      this.elements.themeToggle.addEventListener("click", () =>
-        this.toggleTheme()
-      );
-    }
-
-    // Preset selector
-    if (this.elements.presetSelect) {
-      this.elements.presetSelect.addEventListener("change", (e) =>
-        this.loadPreset(e.target.value)
-      );
-    }
-
-    // Save config
-    if (this.elements.saveConfigBtn) {
-      this.elements.saveConfigBtn.addEventListener("click", () =>
-        this.saveConfig()
-      );
-    }
-  }
-
-  setupKeyboardShortcuts() {
-    document.addEventListener("keydown", (e) => {
-      // Don't trigger if user is typing in an input
-      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")
-        return;
-
-      switch (e.key.toLowerCase()) {
-        case "s":
-          if (this.state.status === "idle") this.startTest();
-          break;
-        case "p":
-          if (this.state.status === "running" || this.state.status === "paused")
-            this.pauseTest();
-          break;
-        case "x":
-          if (this.state.status === "running" || this.state.status === "paused")
-            this.stopTest();
-          break;
-      }
-    });
-  }
-
-  loadTheme() {
-    const savedTheme = localStorage.getItem("stressTestTheme") || "dark";
-    document.documentElement.setAttribute("data-theme", savedTheme);
-  }
-
-  toggleTheme() {
-    const currentTheme =
-      document.documentElement.getAttribute("data-theme") || "dark";
-    const newTheme = currentTheme === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", newTheme);
-    localStorage.setItem("stressTestTheme", newTheme);
-
-    // Update chart colors
-    this.updateChartTheme();
-  }
-
-  updateChartTheme() {
-    const isDark =
-      document.documentElement.getAttribute("data-theme") === "dark";
-    const textColor = isDark ? "#94a3b8" : "#475569";
-    const gridColor = isDark
-      ? "rgba(148, 163, 184, 0.1)"
-      : "rgba(148, 163, 184, 0.2)";
-
-    Object.values(this.charts).forEach((chart) => {
-      if (chart) {
-        chart.options.scales.x.ticks.color = textColor;
-        chart.options.scales.x.grid.color = gridColor;
-        chart.options.scales.y.ticks.color = textColor;
-        chart.options.scales.y.grid.color = gridColor;
-        if (chart.options.scales.y1) {
-          chart.options.scales.y1.ticks.color = textColor;
-        }
-        chart.update("none");
-      }
-    });
-  }
-
-  loadSavedConfigs() {
-    const saved = localStorage.getItem("stressTestConfigs");
-    if (saved) {
-      try {
-        const configs = JSON.parse(saved);
-        // Add to preset select if exists
-        if (this.elements.presetSelect) {
-          Object.keys(configs).forEach((name) => {
-            const option = document.createElement("option");
-            option.value = `saved_${name}`;
-            option.textContent = `💾 ${name}`;
-            this.elements.presetSelect.appendChild(option);
-          });
-        }
-      } catch (e) {
-        console.error("Failed to load saved configs:", e);
-      }
-    }
-  }
-
-  loadPreset(presetName) {
-    if (!presetName) return;
-
-    let config;
-    if (presetName.startsWith("saved_")) {
-      const saved = JSON.parse(
-        localStorage.getItem("stressTestConfigs") || "{}"
-      );
-      config = saved[presetName.replace("saved_", "")];
-    } else {
-      config = this.presets[presetName];
-    }
-
-    if (config) {
-      this.elements.userCount.value = config.userCount;
-      this.elements.userCountValue.textContent = config.userCount;
-      this.elements.duration.value = config.duration;
-      this.elements.durationValue.textContent = config.duration;
-      this.elements.trafficPattern.value = config.trafficPattern;
-    }
-  }
-
-  saveConfig() {
-    const name = prompt("Enter a name for this configuration:");
-    if (!name) return;
-
-    const config = {
-      userCount: parseInt(this.elements.userCount.value),
-      duration: parseInt(this.elements.duration.value),
-      trafficPattern: this.elements.trafficPattern.value,
-      targetUrl: this.elements.targetUrl.value,
-    };
-
-    const saved = JSON.parse(localStorage.getItem("stressTestConfigs") || "{}");
-    saved[name] = config;
-    localStorage.setItem("stressTestConfigs", JSON.stringify(saved));
-
-    alert(`Configuration "${name}" saved!`);
-    location.reload(); // Reload to update preset list
-  }
-
-  async fetchGitInfo() {
-    try {
-      // Ensure we don't have double slashes if proxyUrl ends with slash (it shouldn't based on init logic)
-      const url = `${this.config.proxyUrl}/git-info`;
-      const response = await fetch(url);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.commit && data.date && data.commit !== 'Unknown') {
-          if (this.elements.gitCommit) this.elements.gitCommit.textContent = data.commit;
-          if (this.elements.gitDate) {
-            let dateStr = data.date;
-            // Shorten to match screenshot style (approximate)
-            dateStr = dateStr.replace(/ days? ago/, 'd ago')
-              .replace(/ hours? ago/, 'h ago')
-              .replace(/ minutes? ago/, 'm ago')
-              .replace(/ seconds? ago/, 's ago');
-            this.elements.gitDate.textContent = dateStr;
-          }
-          if (this.elements.gitInfo) this.elements.gitInfo.style.display = 'flex';
-        }
-      }
-    } catch (e) {
-      console.error('Failed to fetch git info:', e);
-    }
-  }
-
-  initializeCharts() {
-    const isDark =
-      document.documentElement.getAttribute("data-theme") === "dark";
-    const textColor = isDark ? "#94a3b8" : "#475569";
-    const gridColor = isDark
-      ? "rgba(148, 163, 184, 0.1)"
-      : "rgba(148, 163, 184, 0.2)";
-
-    const chartOptions = {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          display: false,
-        },
-      },
-      scales: {
-        x: {
-          grid: {
-            color: gridColor,
-          },
-          ticks: {
-            color: textColor,
-          },
-        },
-        y: {
-          grid: {
-            color: gridColor,
-          },
-          ticks: {
-            color: textColor,
-          },
-          beginAtZero: true,
-        },
-      },
-    };
-
-    // RPS Chart
-    const rpsCtx = document.getElementById("rpsChart").getContext("2d");
-    this.charts.rps = new Chart(rpsCtx, {
-      type: "line",
-      data: {
-        labels: [],
-        datasets: [
-          {
-            label: "Requests per Second",
-            data: [],
-            borderColor: "#6366f1",
-            backgroundColor: "rgba(99, 102, 241, 0.1)",
-            borderWidth: 2,
-            fill: true,
-            tension: 0.4,
-          },
-        ],
-      },
-      options: {
-        ...chartOptions,
-        plugins: {
-          ...chartOptions.plugins,
-          title: {
-            display: true,
-            text: "Requests per Second",
-            color: textColor,
-            font: {
-              size: 14,
-              weight: 600,
-            },
-          },
-        },
-      },
-    });
-
-    // Response Time Chart
-    const responseTimeCtx = document
-      .getElementById("responseTimeChart")
-      .getContext("2d");
-    this.charts.responseTime = new Chart(responseTimeCtx, {
-      type: "line",
-      data: {
-        labels: [],
-        datasets: [
-          {
-            label: "Average Response Time (ms)",
-            data: [],
-            borderColor: "#f59e0b",
-            backgroundColor: "rgba(245, 158, 11, 0.1)",
-            borderWidth: 2,
-            fill: true,
-            tension: 0.4,
-          },
-        ],
-      },
-      options: {
-        ...chartOptions,
-        plugins: {
-          ...chartOptions.plugins,
-          title: {
-            display: true,
-            text: "Average Response Time",
-            color: textColor,
-            font: {
-              size: 14,
-              weight: 600,
-            },
-          },
-        },
-      },
-    });
-
-    // User/Error Correlation Chart
-    const userErrorCtx = document
-      .getElementById("userErrorChart")
-      .getContext("2d");
-    this.charts.userError = new Chart(userErrorCtx, {
-      type: "line",
-      data: {
-        labels: [],
-        datasets: [
-          {
-            label: "Active Users",
-            data: [],
-            borderColor: "#3b82f6",
-            backgroundColor: "rgba(59, 130, 246, 0.1)",
-            borderWidth: 2,
-            fill: true,
-            tension: 0.4,
-            yAxisID: "y",
-          },
-          {
-            label: "Error Rate (%)",
-            data: [],
-            borderColor: "#ef4444",
-            backgroundColor: "rgba(239, 68, 68, 0.2)",
-            borderWidth: 2,
-            fill: true,
-            tension: 0.4,
-            yAxisID: "y1",
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-          mode: "index",
-          intersect: false,
-        },
-        plugins: {
-          legend: {
-            display: true,
-            labels: {
-              color: textColor,
-              font: {
-                size: 12,
-                weight: 600,
-              },
-            },
-          },
-          title: {
-            display: true,
-            text: "User Load vs Error Rate",
-            color: textColor,
-            font: {
-              size: 14,
-              weight: 600,
-            },
-          },
-        },
-        scales: {
-          x: {
-            grid: {
-              color: gridColor,
-            },
-            ticks: {
-              color: textColor,
-            },
-          },
-          y: {
-            type: "linear",
-            display: true,
-            position: "left",
-            title: {
-              display: true,
-              text: "Active Users",
-              color: "#3b82f6",
-              font: {
-                size: 12,
-                weight: 600,
-              },
-            },
-            grid: {
-              color: gridColor,
-            },
-            ticks: {
-              color: textColor,
-            },
-            beginAtZero: true,
-          },
-          y1: {
-            type: "linear",
-            display: true,
-            position: "right",
-            title: {
-              display: true,
-              text: "Error Rate (%)",
-              color: "#ef4444",
-              font: {
-                size: 12,
-                weight: 600,
-              },
-            },
-            grid: {
-              drawOnChartArea: false,
-            },
-            ticks: {
-              color: textColor,
-            },
-            beginAtZero: true,
-            max: 100,
-          },
-        },
-      },
-    });
-  }
-
-  async startTest() {
-    if (!this.validateConfig()) {
-      return;
-    }
-
-    this.gatherConfig();
-    this.resetState();
-    this.updateStatus("running");
-    this.state.startTime = Date.now();
-
-    // Update UI
-    this.elements.startBtn.disabled = true;
-    this.elements.pauseBtn.disabled = false;
-    this.elements.stopBtn.disabled = false;
-
-    // Start workers
-    this.startWorkers();
-
-    // Start update intervals
-    this.state.updateInterval = setInterval(() => this.updateStatistics(), 100);
-    this.state.chartUpdateInterval = setInterval(
-      () => this.updateCharts(),
-      1000
-    );
-  }
-
-  pauseTest() {
-    if (this.state.status === "running") {
-      this.updateStatus("paused");
-      this.state.pauseTime = Date.now();
-      this.stopWorkers();
-      this.elements.pauseBtn.textContent = "▶️ Resume";
-    } else if (this.state.status === "paused") {
-      this.updateStatus("running");
-      const pauseDuration = Date.now() - this.state.pauseTime;
-      this.state.startTime += pauseDuration;
-      this.startWorkers();
-      this.elements.pauseBtn.textContent = "⏸️ Pause";
-    }
-  }
-
-  stopTest() {
-    this.updateStatus("stopped");
-    this.stopWorkers();
-    clearInterval(this.state.updateInterval);
-    clearInterval(this.state.chartUpdateInterval);
-
-    // Update UI
-    this.elements.startBtn.disabled = false;
-    this.elements.pauseBtn.disabled = true;
-    this.elements.stopBtn.disabled = true;
-    this.elements.pauseBtn.textContent = "⏸️ Pause";
-
-    // Calculate final percentiles
-    this.calculatePercentiles();
-
-    // Show results
-    this.displayResults();
-  }
-
-  validateConfig() {
-    const url = this.elements.targetUrl.value.trim();
-    if (!url) {
-      alert("Please enter a target URL");
-      return false;
-    }
-
-    try {
-      new URL(url);
-    } catch (e) {
-      alert("Please enter a valid URL");
-      return false;
-    }
-
-    const headersText = this.elements.customHeaders.value.trim();
-    if (headersText) {
-      try {
-        JSON.parse(headersText);
-      } catch (e) {
-        alert("Custom headers must be valid JSON");
-        return false;
-      }
-    }
-
-    const bodyText = this.elements.requestBody.value.trim();
-    if (bodyText) {
-      try {
-        JSON.parse(bodyText);
-      } catch (e) {
-        alert("Request body must be valid JSON");
-        return false;
-      }
-    }
-
+function save(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
     return true;
-  }
-
-  gatherConfig() {
-    this.config.targetUrl = this.elements.targetUrl.value.trim();
-    this.config.userCount = parseInt(this.elements.userCount.value);
-    this.config.duration = parseInt(this.elements.duration.value);
-    this.config.trafficPattern = this.elements.trafficPattern.value;
-    this.config.httpMethod = this.elements.httpMethod.value;
-    this.config.thinkTime = parseInt(this.elements.thinkTime.value);
-
-    const headersText = this.elements.customHeaders.value.trim();
-    this.config.customHeaders = headersText ? JSON.parse(headersText) : {};
-
-    const bodyText = this.elements.requestBody.value.trim();
-    this.config.requestBody = bodyText ? JSON.parse(bodyText) : null;
-
-    // Crawler config
-    if (this.elements.crawlerEnabled) {
-      this.config.crawlerEnabled = this.elements.crawlerEnabled.checked;
-      this.config.crawlDepth = parseInt(this.elements.crawlDepth?.value || 2);
-      this.config.linksPerPage = parseInt(
-        this.elements.linksPerPage?.value || 10
-      );
-    }
-
-    this.config.simulateAssets = this.elements.simulateAssets?.checked || false;
-  }
-
-  resetState() {
-    this.state.elapsedTime = 0;
-    this.state.activeUsers = 0;
-    this.state.totalRequests = 0;
-    this.state.successfulRequests = 0;
-    this.state.failedRequests = 0;
-    this.state.responseTimes = [];
-    this.state.requestsPerSecond = [];
-    this.state.workers = [];
-    this.state.userErrorData = [];
-    this.state.errorThreshold = null;
-    this.state.errorsByCategory = {
-      "4xx": 0,
-      "5xx": 0,
-      timeout: 0,
-      network: 0,
-    };
-    this.state.totalBytesSent = 0;
-    this.state.totalBytesReceived = 0;
-    this.state.pageLoadTimes = [];
-    this.state.totalAssetRequests = 0;
-    this.state.requestHistory = [];
-    this.state.percentiles = { p50: 0, p95: 0, p99: 0 };
-
-    // Reset state variables
-    this.state.visitedUrls.clear();
-
-    // Reset charts
-    this.charts.rps.data.labels = [];
-    this.charts.rps.data.datasets[0].data = [];
-    this.charts.responseTime.data.labels = [];
-    this.charts.responseTime.data.datasets[0].data = [];
-    this.charts.userError.data.labels = [];
-    this.charts.userError.data.datasets[0].data = [];
-    this.charts.userError.data.datasets[1].data = [];
-    this.charts.rps.update("none");
-    this.charts.responseTime.update("none");
-    this.charts.userError.update("none");
-
-    // Clear request history table
-    if (this.elements.requestHistoryBody) {
-      this.elements.requestHistoryBody.innerHTML = "";
-    }
-
-    // Hide results panel
-    this.elements.resultsPanel.style.display = "none";
-  }
-
-  startWorkers() {
-    const totalUsers = this.config.userCount;
-    const workerCount = Math.min(Math.ceil(totalUsers / 100), navigator.hardwareConcurrency || 4);
-    const usersPerWorker = Math.ceil(totalUsers / workerCount);
-
-    for (let i = 0; i < workerCount; i++) {
-      const worker = new Worker('worker.js');
-      const startUser = i * usersPerWorker;
-      const endUser = Math.min((i + 1) * usersPerWorker, totalUsers);
-      const workerUsers = Array.from({ length: endUser - startUser }, (_, j) => startUser + j);
-
-      worker.onmessage = (e) => this.handleWorkerMessage(i, e.data);
-
-      worker.postMessage({
-        type: 'INIT',
-        data: { config: this.config }
-      });
-
-      worker.postMessage({
-        type: 'START',
-        data: { users: workerUsers }
-      });
-
-      this.state.workers.push(worker);
-      this.state.workerStats.set(i, {
-        totalRequests: 0,
-        successfulRequests: 0,
-        failedRequests: 0,
-        bytesSent: 0,
-        bytesReceived: 0,
-        errorsByCategory: { "4xx": 0, "5xx": 0, "timeout": 0, "network": 0 },
-        responseTimes: []
-      });
-    }
-
-    this.state.activeUsers = totalUsers;
-  }
-
-  handleWorkerMessage(workerId, message) {
-    if (message.type === 'STATS') {
-      this.state.workerStats.set(workerId, message.data);
-      this.aggregateStats();
-    } else if (message.type === 'LOG') {
-      this.state.visitedUrls.add(message.data.url);
-      this.addToRequestHistory(message.data);
-    }
-  }
-
-  aggregateStats() {
-    let totalRequests = 0;
-    let successfulRequests = 0;
-    let failedRequests = 0;
-    let bytesSent = 0;
-    let bytesReceived = 0;
-    let errors = { "4xx": 0, "5xx": 0, "timeout": 0, "network": 0 };
-    let allResponseTimes = [];
-
-    for (const stats of this.state.workerStats.values()) {
-      totalRequests += stats.totalRequests;
-      successfulRequests += stats.successfulRequests;
-      failedRequests += stats.failedRequests;
-      bytesSent += stats.bytesSent;
-      bytesReceived += stats.bytesReceived;
-
-      errors["4xx"] += stats.errorsByCategory["4xx"];
-      errors["5xx"] += stats.errorsByCategory["5xx"];
-      errors["timeout"] += stats.errorsByCategory["timeout"];
-      errors["network"] += stats.errorsByCategory["network"];
-
-      if (stats.responseTimes) {
-        allResponseTimes = allResponseTimes.concat(stats.responseTimes);
-      }
-    }
-
-    this.state.totalRequests = totalRequests;
-    this.state.successfulRequests = successfulRequests;
-    this.state.failedRequests = failedRequests;
-    this.state.totalBytesSent = bytesSent;
-    this.state.totalBytesReceived = bytesReceived;
-    this.state.errorsByCategory = errors;
-    this.state.responseTimes = allResponseTimes.slice(-1000); // Sample for percentiles
-
-    // Aggregate page load times and assets
-    let totalAssets = 0;
-    let newPageLoadTimes = [];
-    for (const stats of this.state.workerStats.values()) {
-      totalAssets += stats.totalAssetRequests || 0;
-      if (stats.pageLoadTimes && stats.pageLoadTimes.length > 0) {
-        newPageLoadTimes = newPageLoadTimes.concat(stats.pageLoadTimes);
-      }
-    }
-    this.state.totalAssetRequests = totalAssets;
-    if (newPageLoadTimes.length > 0) {
-      this.state.pageLoadTimes = this.state.pageLoadTimes.concat(newPageLoadTimes).slice(-1000);
-    }
-  }
-
-  addToRequestHistory(request) {
-    this.state.requestHistory.unshift(request);
-
-    // Keep only last 100
-    if (this.state.requestHistory.length > 100) {
-      this.state.requestHistory.pop();
-    }
-
-    // Update UI table
-    if (this.elements.requestHistoryBody) {
-      const row = document.createElement("tr");
-      row.className = request.success ? "success-row" : "error-row";
-      row.innerHTML = `
-        <td>${request.timestamp}</td>
-        <td class="url-cell" title="${request.url}">${this.truncateUrl(request.url)}</td>
-        <td><span class="status-code ${request.success ? "success" : "error"}">${request.status}</span></td>
-        <td>${request.responseTime}ms</td>
-      `;
-
-      this.elements.requestHistoryBody.insertBefore(row, this.elements.requestHistoryBody.firstChild);
-
-      // Keep only 100 rows in DOM
-      while (this.elements.requestHistoryBody.children.length > 100) {
-        this.elements.requestHistoryBody.removeChild(this.elements.requestHistoryBody.lastChild);
-      }
-    }
-  }
-
-  truncateUrl(url) {
-    if (url.length > 50) {
-      return url.substring(0, 47) + "...";
-    }
-    return url;
-  }
-
-  stopWorkers() {
-    this.state.workers.forEach((worker) => {
-      worker.terminate();
-    });
-    this.state.workers = [];
-    this.state.workerStats.clear();
-  }
-
-  calculatePercentiles() {
-    if (this.state.responseTimes.length > 0) {
-      this.state.percentiles.p50 = Math.round(
-        calculatePercentile(this.state.responseTimes, 50)
-      );
-      this.state.percentiles.p95 = Math.round(
-        calculatePercentile(this.state.responseTimes, 95)
-      );
-      this.state.percentiles.p99 = Math.round(
-        calculatePercentile(this.state.responseTimes, 99)
-      );
-    }
-  }
-
-  updateStatistics() {
-    const now = Date.now();
-
-    // Check if enough time has passed for a UI update (1000ms throttled)
-    if (this.state.status === "running" && now - this.state.lastUiUpdate < 1000) {
-      return;
-    }
-    this.state.lastUiUpdate = now;
-
-    const elapsed = Math.floor((now - this.state.startTime) / 1000);
-    const remaining = Math.max(0, this.config.duration - elapsed);
-    const progress = Math.min(100, (elapsed / this.config.duration) * 100);
-
-    // Update time displays
-    this.elements.elapsedTime.textContent = `${elapsed}s`;
-    this.elements.remainingTime.textContent = `${remaining}s`;
-    this.elements.progressBar.style.width = `${progress}%`;
-
-    // Update statistics
-    this.elements.activeUsers.textContent = this.state.activeUsers;
-    this.elements.totalRequests.textContent =
-      this.state.totalRequests.toLocaleString();
-    this.elements.failedRequests.textContent =
-      this.state.failedRequests.toLocaleString();
-
-    // Calculate RPS
-    const rps =
-      elapsed > 0 ? Math.round(this.state.totalRequests / elapsed) : 0;
-    this.elements.requestsPerSec.textContent = rps;
-
-    // Calculate success rate
-    const successRate =
-      this.state.totalRequests > 0
-        ? (
-          (this.state.successfulRequests / this.state.totalRequests) *
-          100
-        ).toFixed(1)
-        : 0;
-    this.elements.successRate.textContent = `${successRate}%`;
-
-    // Calculate average response time
-    const avgResponseTime =
-      this.state.responseTimes.length > 0
-        ? Math.round(
-          this.state.responseTimes.reduce((a, b) => a + b, 0) /
-          this.state.responseTimes.length
-        )
-        : 0;
-    this.elements.avgResponseTime.textContent = `${avgResponseTime}ms`;
-
-    // Update enhanced metrics
-    if (this.elements.p50ResponseTime) {
-      const p50 = Math.round(calculatePercentile(this.state.responseTimes, 50));
-      const p95 = Math.round(calculatePercentile(this.state.responseTimes, 95));
-      const p99 = Math.round(calculatePercentile(this.state.responseTimes, 99));
-
-      this.elements.p50ResponseTime.textContent = `${p50}ms`;
-      this.elements.p95ResponseTime.textContent = `${p95}ms`;
-      this.elements.p99ResponseTime.textContent = `${p99}ms`;
-    }
-
-    if (this.elements.errors4xx) {
-      this.elements.errors4xx.textContent = this.state.errorsByCategory["4xx"];
-      this.elements.errors5xx.textContent = this.state.errorsByCategory["5xx"];
-      this.elements.errorsTimeout.textContent =
-        this.state.errorsByCategory["timeout"];
-      this.elements.errorsNetwork.textContent =
-        this.state.errorsByCategory["network"];
-    }
-
-    if (this.elements.totalBandwidth) {
-      const totalBytes =
-        this.state.totalBytesSent + this.state.totalBytesReceived;
-      this.elements.totalBandwidth.textContent = formatBytes(totalBytes);
-    }
-
-    // Update simulation metrics
-    if (this.config.simulateAssets) {
-      this.elements.pageLoadSection.style.display = 'block';
-      this.elements.totalAssetRequests.textContent = this.state.totalAssetRequests.toLocaleString();
-
-      const avgPageLoad = this.state.pageLoadTimes.length > 0
-        ? Math.round(this.state.pageLoadTimes.reduce((a, b) => a + b, 0) / this.state.pageLoadTimes.length)
-        : 0;
-      this.elements.avgPageLoadTime.textContent = `${avgPageLoad}ms`;
-    } else {
-      this.elements.pageLoadSection.style.display = 'none';
-    }
-  }
-
-  updateCharts() {
-    const now = Date.now();
-    const elapsed = Math.floor((now - this.state.startTime) / 1000);
-
-    // Calculate current RPS
-    const currentRps =
-      this.state.totalRequests > 0 && elapsed > 0
-        ? Math.round(this.state.totalRequests / elapsed)
-        : 0;
-
-    // Calculate current average response time
-    const recentResponseTimes = this.state.responseTimes.slice(-100);
-    const currentAvgResponseTime =
-      recentResponseTimes.length > 0
-        ? Math.round(
-          recentResponseTimes.reduce((a, b) => a + b, 0) /
-          recentResponseTimes.length
-        )
-        : 0;
-
-    // Update RPS chart
-    this.charts.rps.data.labels.push(`${elapsed}s`);
-    this.charts.rps.data.datasets[0].data.push(currentRps);
-
-    if (this.charts.rps.data.labels.length > 60) {
-      this.charts.rps.data.labels.shift();
-      this.charts.rps.data.datasets[0].data.shift();
-    }
-
-    this.charts.rps.update("none");
-
-    // Update Response Time chart
-    this.charts.responseTime.data.labels.push(`${elapsed}s`);
-    this.charts.responseTime.data.datasets[0].data.push(currentAvgResponseTime);
-
-    if (this.charts.responseTime.data.labels.length > 60) {
-      this.charts.responseTime.data.labels.shift();
-      this.charts.responseTime.data.datasets[0].data.shift();
-    }
-
-    this.charts.responseTime.update("none");
-
-    // Calculate current error rate
-    const currentErrorRate =
-      this.state.totalRequests > 0
-        ? (
-          (this.state.failedRequests / this.state.totalRequests) *
-          100
-        ).toFixed(1)
-        : 0;
-
-    // Update User/Error chart
-    this.charts.userError.data.labels.push(`${elapsed}s`);
-    this.charts.userError.data.datasets[0].data.push(this.state.activeUsers);
-    this.charts.userError.data.datasets[1].data.push(
-      parseFloat(currentErrorRate)
+  } catch {
+    text('notice', '');
+    message(
+      key === 'lab-preset'
+        ? 'Preset could not be saved. Browser storage is unavailable.'
+        : 'The theme will only apply in this tab.',
     );
-
-    // Track user/error data
-    this.state.userErrorData.push({
-      time: elapsed,
-      users: this.state.activeUsers,
-      errorRate: parseFloat(currentErrorRate),
-      failedRequests: this.state.failedRequests,
-    });
-
-    // Detect error threshold
-    if (
-      this.state.errorThreshold === null &&
-      this.state.failedRequests > 0 &&
-      this.state.activeUsers > 0
-    ) {
-      this.state.errorThreshold = {
-        users: this.state.activeUsers,
-        time: elapsed,
-        errorRate: parseFloat(currentErrorRate),
-      };
-    }
-
-    if (this.charts.userError.data.labels.length > 60) {
-      this.charts.userError.data.labels.shift();
-      this.charts.userError.data.datasets[0].data.shift();
-      this.charts.userError.data.datasets[1].data.shift();
-    }
-
-    this.charts.userError.update("none");
-  }
-
-  updateStatus(status) {
-    this.state.status = status;
-    const badge = this.elements.statusBadge;
-
-    badge.className = "status-badge";
-
-    switch (status) {
-      case "idle":
-        badge.classList.add("status-idle");
-        badge.textContent = "Idle";
-        break;
-      case "running":
-        badge.classList.add("status-running");
-        badge.textContent = "Running";
-        break;
-      case "paused":
-        badge.classList.add("status-paused");
-        badge.textContent = "Paused";
-        break;
-      case "stopped":
-        badge.classList.add("status-idle");
-        badge.textContent = "Completed";
-        break;
-    }
-  }
-
-  displayResults() {
-    this.elements.resultsPanel.style.display = "block";
-
-    const results = this.calculateResults();
-    const tbody = this.elements.resultsTableBody;
-    tbody.innerHTML = "";
-
-    // Populate results table
-    Object.entries(results).forEach(([key, value]) => {
-      const row = document.createElement("tr");
-      row.innerHTML = `
-        <td><strong>${key}</strong></td>
-        <td><code>${value}</code></td>
-      `;
-      tbody.appendChild(row);
-    });
-
-    // Scroll to results
-    this.elements.resultsPanel.scrollIntoView({ behavior: "smooth" });
-  }
-
-  calculateResults() {
-    const totalTime =
-      this.state.elapsedTime ||
-      Math.floor((Date.now() - this.state.startTime) / 1000);
-    const successRate =
-      this.state.totalRequests > 0
-        ? (
-          (this.state.successfulRequests / this.state.totalRequests) *
-          100
-        ).toFixed(2)
-        : 0;
-
-    const avgResponseTime =
-      this.state.responseTimes.length > 0
-        ? Math.round(
-          this.state.responseTimes.reduce((a, b) => a + b, 0) /
-          this.state.responseTimes.length
-        )
-        : 0;
-
-    const minResponseTime =
-      this.state.responseTimes.length > 0
-        ? Math.round(Math.min(...this.state.responseTimes))
-        : 0;
-
-    const maxResponseTime =
-      this.state.responseTimes.length > 0
-        ? Math.round(Math.max(...this.state.responseTimes))
-        : 0;
-
-    const rps =
-      totalTime > 0 ? (this.state.totalRequests / totalTime).toFixed(2) : 0;
-
-    const results = {
-      "Target URL": this.config.targetUrl,
-      "Test Duration": `${totalTime} seconds`,
-      "Concurrent Users": this.config.userCount,
-      "Traffic Pattern": this.config.trafficPattern,
-      "Crawler Mode": this.config.crawlerEnabled ? "Enabled" : "Disabled",
-      "Total Requests": this.state.totalRequests.toLocaleString(),
-      "Successful Requests": this.state.successfulRequests.toLocaleString(),
-      "Failed Requests": this.state.failedRequests.toLocaleString(),
-      "Success Rate": `${successRate}%`,
-      "Requests per Second": rps,
-      "Average Response Time": `${avgResponseTime}ms`,
-      "Min Response Time": `${minResponseTime}ms`,
-      "Max Response Time": `${maxResponseTime}ms`,
-      "P50 Response Time": `${this.state.percentiles.p50}ms`,
-      "P95 Response Time": `${this.state.percentiles.p95}ms`,
-      "P99 Response Time": `${this.state.percentiles.p99}ms`,
-      "4xx Errors": this.state.errorsByCategory["4xx"],
-      "5xx Errors": this.state.errorsByCategory["5xx"],
-      "Timeout Errors": this.state.errorsByCategory["timeout"],
-      "Network Errors": this.state.errorsByCategory["network"],
-      "Total Bandwidth": formatBytes(
-        this.state.totalBytesSent + this.state.totalBytesReceived
-      ),
-      "Data Sent": formatBytes(this.state.totalBytesSent),
-      "Data Received": formatBytes(this.state.totalBytesReceived),
-      "HTTP Method": this.config.httpMethod,
-      "Think Time": `${this.config.thinkTime}ms`,
-      "Error Threshold": this.state.errorThreshold
-        ? `${this.state.errorThreshold.users} users at ${this.state.errorThreshold.time}s (${this.state.errorThreshold.errorRate}% error rate)`
-        : "No errors detected",
-      "Full Page Simulation": this.config.simulateAssets ? "Enabled" : "Disabled",
-    };
-
-    if (this.config.simulateAssets) {
-      const avgPageLoad = this.state.pageLoadTimes.length > 0
-        ? Math.round(this.state.pageLoadTimes.reduce((a, b) => a + b, 0) / this.state.pageLoadTimes.length)
-        : 0;
-      results["Average Page Load Time"] = `${avgPageLoad}ms`;
-      results["Total Asset Requests"] = this.state.totalAssetRequests.toLocaleString();
-    }
-
-    if (this.config.crawlerEnabled) {
-      results["Unique URLs Visited"] = this.state.visitedUrls.size;
-    }
-
-    return results;
-  }
-
-  exportResults(format) {
-    const results = this.calculateResults();
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-
-    if (format === "json") {
-      const data = {
-        config: this.config,
-        results: results,
-        requestHistory: this.state.requestHistory.slice(0, 100),
-        timestamp: new Date().toISOString(),
-      };
-
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: "application/json",
-      });
-      this.downloadFile(blob, `stress-test-results-${timestamp}.json`);
-    } else if (format === "csv") {
-      let csv = "Metric,Value\n";
-      Object.entries(results).forEach(([key, value]) => {
-        csv += `"${key}","${value}"\n`;
-      });
-
-      const blob = new Blob([csv], { type: "text/csv" });
-      this.downloadFile(blob, `stress-test-results-${timestamp}.csv`);
-    }
-  }
-
-  downloadFile(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }
-
-  sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return false;
   }
 }
+const live = (r) => ['running', 'paused', 'stopping'].includes(r?.state);
+const seconds = (ms) => (ms / 1000).toFixed(1) + ' s';
+const countLabel = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const latency = (n) => (n == null ? '—' : n + ' ms');
+const amount = (n) =>
+  n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+let run = null,
+  online = false,
+  busy = false,
+  historyOpen = false,
+  siteOpen = false,
+  pinned = false,
+  currentRun = null,
+  lastId,
+  revision = 0,
+  localPort = null;
+let preview = defaults;
+const paths = {
+  steady: 'M1 10H29',
+  ramp: 'M1 17H8V13H15V9H22V5H29',
+  burst: 'M1 16H6V4H12V16H18V4H24V16H29',
+  random: 'M1 14L6 7L10 12L16 3L22 16L28 8',
+};
+for (const [id, label] of Object.entries(patterns)) {
+  const wrapper = document.createElement('label');
+  wrapper.innerHTML =
+    '<input type="radio" name="pattern" value="' +
+    id +
+    '"><svg viewBox="0 0 30 20" aria-hidden="true"><path d="' +
+    paths[id] +
+    '"/></svg>' +
+    label;
+  $('patterns').append(wrapper);
+}
+function config() {
+  const c = {};
+  for (const key of Object.keys(defaults)) {
+    if (key === 'pattern') c.pattern = $('config').elements.pattern.value;
+    else if (typeof defaults[key] === 'boolean') c[key] = $(key).checked;
+    else if (typeof defaults[key] === 'number') c[key] = $(key).valueAsNumber;
+    else c[key] = $(key).value;
+  }
+  return validate(c);
+}
+function fill(c) {
+  for (const [k, v] of Object.entries(c)) {
+    if (k === 'pattern') $('config').elements.pattern.value = v;
+    else if (typeof v === 'boolean') $(k).checked = v;
+    else $(k).value = v;
+  }
+  update();
+}
+function update() {
+  text('notice', '');
+  const target = $('target').value;
+  const app = target === 'app';
+  $('method').disabled = app;
+  if (app) $('method').value = 'GET';
+  for (const key of ['assets', 'browse']) {
+    $(key).disabled = app || $('method').value !== 'GET';
+    if ($(key).disabled) $(key).checked = false;
+  }
+  text(
+    'description',
+    {
+      store: 'Local shop with four linked pages.',
+      mixed: 'Every fifth request returns 404 or 503.',
+      slow: 'Responses exceed the 1 s timeout.',
+      app: 'GET / on an opted-in local app.',
+    }[target],
+  );
+  text('thinkLabel', $('think').value + ' ms');
+  if (!run) {
+    try {
+      preview = config();
+      message();
+    } catch {
+      message('Check the highlighted values. Preview shows the last valid settings.');
+    }
+    draw();
+    summary();
+  }
+}
+$('config').oninput = update;
+$('config').addEventListener(
+  'invalid',
+  (e) => {
+    if (e.target.closest('details')) $('advanced').open = true;
+  },
+  true,
+);
 
-// Initialize the application
-document.addEventListener("DOMContentLoaded", () => {
-  new StressTestingTool();
-});
+function draw() {
+  const svg = $('chart'),
+    w = svg.clientWidth,
+    h = svg.clientHeight;
+  if (!w) return;
+  const c = run?.config ?? preview,
+    d = c.duration;
+  const mode = run ? $('view').value : 'users';
+  const plan = mode === 'users';
+  let max,
+    points = [],
+    name;
+  if (plan) {
+    max = c.users;
+    name = 'Virtual users';
+    for (let i = 0; i <= 300; i++) points.push([i / 300, usersAt(c, i / 300)]);
+  } else {
+    name = mode === 'rate' ? 'Requests per second' : 'P95 latency (ms)';
+    const bins = Array.from({ length: Math.min(d, Math.floor(run.elapsed / 1000) + 1) }, () => []);
+    for (const s of run.samples)
+      if (s.status !== 'cancelled') bins[Math.min(d - 1, Math.floor(s.at / 1000))].push(s.ms);
+    bins.forEach((b, i) => {
+      b.sort((a, b) => a - b);
+      const value = mode === 'rate' ? b.length : (b[Math.ceil(b.length * 0.95) - 1] ?? null);
+      points.push([i / d, value], [Math.min(i + 1, run.elapsed / 1000) / d, value]);
+    });
+    max = Math.max(4, ...points.map((p) => p[1]));
+  }
+  text('series', name);
+  svg.setAttribute('aria-label', name + ' over ' + d + ' seconds, scale 0 to ' + max);
+  const left = 38,
+    right = w - 14,
+    bottom = h - 26;
+  const x = (f) => left + (right - left) * f,
+    y = (v) => bottom - ((bottom - 12) * v) / max;
+  let html =
+    '<defs><linearGradient id="shade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#51e8b8" stop-opacity=".33"/><stop offset="1" stop-color="#51e8b8" stop-opacity=".02"/></linearGradient></defs>';
+  const ticks = Math.min(4, max);
+  for (let i = 0; i <= ticks; i++) {
+    const value = Math.round((i * max) / ticks),
+      pos = y(value);
+    html +=
+      '<path d="M' +
+      left +
+      ' ' +
+      pos +
+      'H' +
+      right +
+      '" stroke="#365052" stroke-dasharray="3 4"/><text fill="#b6cece" x="' +
+      (left - 10) +
+      '" y="' +
+      (pos + 4) +
+      '" text-anchor="end">' +
+      value +
+      '</text>';
+  }
+  const n = [6, 5, 4, 3, 2].find((n) => n <= (w < 450 ? 4 : 6) && d % n === 0) ?? (w < 450 ? 2 : 4);
+  for (let i = 0; i <= n; i++) {
+    const v = +((i * d) / n).toFixed(1);
+    html +=
+      '<text x="' +
+      x(v / d) +
+      '" y="' +
+      (h - 4) +
+      '" text-anchor="middle" fill="#b6cece">' +
+      v +
+      's</text>';
+  }
+  // Never draw through an interval with no latency samples.
+  let segment = [];
+  function plotSegment() {
+    if (!segment.length) return;
+    const first = x(segment[0][0]);
+    const last = x(segment.at(-1)[0]);
+    let line = 'M' + first + ' ' + y(segment[0][1]);
+    for (let i = 1; i < segment.length; i++) {
+      if (segment[i][1] !== segment[i - 1][1]) line += 'H' + x(segment[i][0]) + 'V' + y(segment[i][1]);
+    }
+    line += 'H' + last;
+    html +=
+      '<path fill="url(#shade)" d="' +
+      line +
+      ' V' +
+      bottom +
+      'H' +
+      first +
+      'Z"/>' +
+      '<path class="trace" d="' +
+      line +
+      '" fill="none" stroke="#68efc1" stroke-linejoin="round" stroke-width="2.6"/>' +
+      '<circle cx="' +
+      last +
+      '" cy="' +
+      y(segment.at(-1)[1]) +
+      '" r="4" fill="#68efc1"/>';
+    segment = [];
+  }
+  for (const point of points) {
+    if (point[1] == null) plotSegment();
+    else segment.push(point);
+  }
+  plotSegment();
+  if (mode === 'latency' && points.some((p) => p[1] == null)) {
+    text('series', run.metrics.total ? 'P95 (ms) · Gaps mean no samples' : 'P95 (ms) · No samples');
+    svg.setAttribute('aria-label', svg.getAttribute('aria-label') + '. Gaps mean no completed samples.');
+  }
+  svg.innerHTML = html;
+  text('clock', run ? seconds(run.elapsed) + ' / ' + d + ' s' : d + ' seconds');
+  text(
+    'note',
+    plan
+      ? patterns[c.pattern] + ' · ' + countLabel(c.users, 'peak user')
+      : live(run)
+        ? run.users + ' scheduled · ' + run.pending + ' in flight'
+        : patterns[c.pattern] + ' · ' + countLabel(run.metrics.total, 'request'),
+  );
+}
+new ResizeObserver(() => requestAnimationFrame(draw)).observe($('chart'));
+$('view').onchange = draw;
+
+function summary() {
+  const m = run?.metrics,
+    c = run?.config ?? preview;
+  const rows = [
+    ['Scenario', targets[c.target] + ' · ' + c.method],
+    ['Pass criteria', 'P95 ≤ ' + c.budget + ' ms · Errors ≤ ' + c.tolerance + '%'],
+    ['Request limit', '20 starts/s across all users'],
+  ];
+  if (m) {
+    rows.splice(1, 0, [
+      'Workload',
+      patterns[c.pattern] + ' · ' + countLabel(c.users, 'user') + ' · ' + c.duration + ' s',
+    ]);
+    rows.push(
+      ['Started by', run.actor],
+      ['Mean / P99', latency(m.avg) + ' / ' + latency(m.p99)],
+      ['Mean page time', latency(m.pageAvg) + ' · ' + countLabel(m.pages, 'visit')],
+      [
+        'Errors',
+        Object.entries(m.errors)
+          .filter(([, n]) => n)
+          .map(([k, n]) => k + ' × ' + n)
+          .join(' · ') || 'None',
+      ],
+      ['Cancelled', m.cancelled + ' excluded from totals'],
+    );
+    if (m.pass != null) {
+      const rate = (m.failed * 100) / m.total;
+      rows.unshift(
+        ['P95 ' + (m.p95 > c.budget ? 'failed' : 'passed'), latency(m.p95) + ' / ' + latency(c.budget)],
+        [
+          'Error rate ' + (rate > c.tolerance ? 'failed' : 'passed'),
+          (rate > c.tolerance && Number(rate.toFixed(2)) === c.tolerance
+            ? rate.toFixed(4)
+            : rate.toFixed(2)) +
+            '% / ' +
+            c.tolerance +
+            '%',
+        ],
+      );
+    }
+    if (run.reason) rows.unshift(['Run ended', run.reason]);
+  } else rows.push(['Page journey', c.browse ? 'Home → Catalog → Product → Cart' : 'Home only']);
+  $('summary').replaceChildren(
+    ...rows.map(([k, v]) => {
+      const div = element('div', '');
+      div.className = k.endsWith('failed') ? 'row bad' : 'row';
+      div.append(element('span', k), element('b', v));
+      return div;
+    }),
+  );
+  $('rows').replaceChildren(
+    ...(run?.samples ?? [])
+      .slice(-100)
+      .reverse()
+      .map((s) => {
+        const tr = element('tr', '');
+        for (const v of [seconds(s.at), s.path, s.status, latency(s.ms)]) tr.append(element('td', v));
+        if (!(s.status >= 200 && s.status < 300)) tr.className = 'bad';
+        return tr;
+      }),
+  );
+  if (!$('rows').children.length) {
+    const row = $('rows').insertRow(),
+      td = row.insertCell();
+    td.colSpan = 4;
+    td.textContent = 'No requests yet.';
+  }
+}
+function controls() {
+  const active = live(run);
+  const operator = identity?.role === 'operator';
+  $('sites').disabled = busy;
+  $('pause').hidden = $('stop').hidden = !active || !operator || siteOpen || historyOpen;
+  $('settings').disabled = !!run || busy;
+  $('start').hidden = !!run || historyOpen || siteOpen || !operator;
+  $('start').disabled = !online || busy;
+  $('presets').disabled = !!run || busy;
+  $('reset').hidden = !run || active || historyOpen || siteOpen;
+  $('export').hidden = !run || active || historyOpen || siteOpen;
+
+  $('pause').disabled = $('stop').disabled = busy || !online || run?.state === 'stopping';
+  text('pause', run?.state === 'paused' ? 'Resume' : 'Pause');
+  $('history').disabled = busy || !online;
+  text('workspace', live(currentRun) && (historyOpen || pinned || siteOpen) ? 'Live run' : 'Workspace');
+  text('reset', live(currentRun) ? 'View live run' : operator ? 'New test' : 'Workspace');
+  $('desk').classList.toggle('live', !!run);
+  text(
+    'title',
+    siteOpen
+      ? 'Site analysis'
+      : historyOpen
+        ? 'Run history'
+        : active
+          ? 'Test in progress'
+          : run
+            ? 'Test report'
+            : 'Test workspace',
+  );
+}
+function render(next) {
+  const changed = run?.id !== next?.id;
+  run = next;
+  if (changed) {
+    $('view').value = 'rate';
+    fill(run?.config ?? preview);
+    $('overview').click();
+  }
+  controls();
+  $('view').hidden = !run;
+  text('plotTitle', !run ? 'Workload preview' : live(run) ? 'Live performance' : 'Performance');
+  text('state', run ? run.state[0].toUpperCase() + run.state.slice(1) : 'Ready');
+  const m = run?.metrics;
+  text('total', m ? m.total : '—');
+  text('rps', m ? m.rps + ' req/s avg' : 'Avg. rate');
+  text('p95', latency(m?.p95));
+  text('p50', m ? 'P50 ' + latency(m.p50) : 'Median');
+  text('success', m?.total ? ((100 * m.ok) / m.total).toFixed(1) + '%' : '—');
+  text('failed', m ? m.failed + ' failed' : 'Failures');
+  text('bytes', m ? amount(m.bytes) : '—');
+  text('assetsCount', m ? countLabel(m.assets, 'asset') : 'Assets');
+  text('verdict', m?.pass == null ? '' : m.pass ? 'Passed' : 'Failed');
+  $('verdict').classList.toggle('bad', m?.pass === false);
+  draw();
+  summary();
+}
+for (const id of ['overview', 'requests'])
+  $(id).onclick = () => {
+    for (const k of ['overview', 'requests']) $(k).setAttribute('aria-pressed', String(id === k));
+    $('summary').hidden = id !== 'overview';
+    $('log').hidden = id !== 'requests';
+  };
+async function api(path, body) {
+  const res = await fetch('/api/' + path, {
+    headers: { authorization: 'Bearer ' + token },
+    signal: AbortSignal.timeout(3500),
+    ...(body
+      ? {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+            'X-Load-Lab': 'dashboard',
+          },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  const data = await res.json();
+  if (res.status === 401) signOut('Access key rejected. Check your credential or request a fresh token.');
+  if (!res.ok) throw Error(data.error);
+  return data;
+}
+function page(history, site = false) {
+  siteOpen = site;
+  $('analysis').hidden = !site;
+  historyOpen = history;
+  $('desk').hidden = history || site;
+  $('past').hidden = !history;
+  for (const id of ['history', 'workspace', 'sites']) $(id).removeAttribute('aria-current');
+  $(site ? 'sites' : history ? 'history' : 'workspace').setAttribute('aria-current', 'page');
+  controls();
+}
+async function poll() {
+  const ticket = revision;
+  try {
+    if (busy || !token) return;
+    const data = await api('status');
+    if (ticket !== revision) return;
+    if (!online) message();
+    identity = data.identity;
+    $('gate').hidden = true;
+    document.querySelector('header').hidden = document.querySelector('main').hidden = false;
+    text('account', identity.role === 'operator' ? 'Operator' : 'Viewer');
+    if (!data.storage)
+      message('Report storage is unavailable. Stop the run and export any current report.');
+    online = true;
+    text('engine', 'Online');
+    $('engine').className = 'online';
+    localPort = data.appPort;
+    const opt = $('target').options[3];
+    opt.disabled = !localPort;
+    opt.text = localPort ? 'Local app · 127.0.0.1:' + localPort : 'Local app · not connected';
+    currentRun = data.run;
+    if (!pinned && (live(data.run) || live(run) || (data.run && lastId !== data.run.id))) {
+      lastId = data.run?.id;
+      render(data.run);
+      if (!data.run) message('The engine restarted. The active report is unavailable.');
+    } else controls();
+  } catch {
+    if (ticket !== revision) return;
+    if (!token) return;
+    text('authError', 'Connection failed. Retrying…');
+    online = false;
+    text('engine', 'Offline');
+    $('engine').className = '';
+    message('Engine disconnected. Displayed results may be stale. Reconnecting…');
+    controls();
+  } finally {
+    if (token) timer = setTimeout(poll, live(run) ? 400 : 1800);
+  }
+}
+async function action(name) {
+  if (busy) return;
+  revision++;
+  busy = true;
+  message();
+  try {
+    const body = name === 'start' ? config() : {};
+    controls();
+    const current = await api(name === 'start' ? 'runs' : 'runs/' + run.id + '/' + name, body);
+    currentRun = current;
+    lastId = current.id;
+    render(current);
+    if (name === 'start') window.scrollTo(0, 0);
+  } catch (err) {
+    message(err.message);
+  } finally {
+    busy = false;
+    controls();
+  }
+}
+$('config').onsubmit = (e) => {
+  e.preventDefault();
+  if (!run) action('start');
+};
+$('pause').onclick = () => action(run.state === 'paused' ? 'resume' : 'pause');
+$('stop').onclick = () => action('stop');
+$('reset').onclick = () => {
+  pinned = false;
+  preview = run.config;
+  lastId = currentRun?.id;
+  render(live(currentRun) ? currentRun : null);
+};
+$('workspace').onclick = () => {
+  if (pinned) {
+    pinned = false;
+    lastId = currentRun?.id;
+    render(currentRun);
+  }
+  page(false);
+  draw();
+};
+$('history').onclick = async () => {
+  page(true);
+  text('runs', 'Loading…');
+  try {
+    const records = await api('history');
+    text('runs', records.length ? '' : 'No saved reports yet.');
+    for (const r of records) {
+      const b = element('button', targets[r.config.target] + ' · ' + patterns[r.config.pattern]);
+      b.append(
+        element('span', new Date(r.started).toLocaleString()),
+        element(
+          'span',
+          countLabel(r.metrics.total, 'request') +
+            ' · ' +
+            (r.metrics.pass == null ? r.state : r.metrics.pass ? 'Passed' : 'Failed'),
+        ),
+      );
+      b.onclick = () => {
+        page(false);
+        pinned = true;
+        render(r);
+      };
+      $('runs').append(b);
+    }
+  } catch (err) {
+    text('runs', err.message);
+  }
+};
+function dialog(title) {
+  text('modalTitle', title);
+  $('content').replaceChildren();
+  $('modal').showModal();
+}
+function choice(label, fn) {
+  const b = element('button', label);
+  b.onclick = () => {
+    $('modal').close();
+    fn();
+  };
+  $('content').append(b);
+}
+$('close').onclick = () => $('modal').close();
+$('presets').onclick = () => {
+  dialog('Test presets');
+  choice('Restore defaults', () => fill(defaults));
+  choice('Save current settings', () => {
+    try {
+      if (save('lab-preset', config())) text('notice', 'Preset saved in this browser.');
+    } catch (err) {
+      message(err.message);
+    }
+  });
+  const saved = read('lab-preset', null);
+  if (saved)
+    choice('Load saved settings', () => {
+      try {
+        const c = validate(saved);
+        if (c.target === 'app' && !localPort) throw Error('Local app is unavailable.');
+        fill(c);
+        text('notice', 'Saved settings loaded.');
+      } catch (err) {
+        message(err.message);
+      }
+    });
+};
+$('help').onclick = () => {
+  dialog('Test guide');
+  for (const line of [
+    'Choose a local site, traffic pattern and duration. Think time is the delay between page visits for each user.',
+    'The demo follows a fixed four-page journey. Assets add two requests per successful page. Other methods use disposable demo data.',
+    'The engine allows 12 users and 20 request starts per second in total. Random uses a repeatable sequence. Pause lets pending requests settle.',
+    'P95 is the time that 95% of completed requests took or beat. A test passes when P95 and the error rate both meet their limits.',
+    'The log shows the latest 100 samples. Export JSON for a full report or CSV for all request timings. The last 20 reports are saved on the server.',
+    'For an opted-in local application, see the setup instructions in README.md.',
+  ])
+    $('content').append(element('p', line));
+};
+$('export').onclick = () => {
+  const report = run;
+  dialog('Export report');
+  for (const type of ['json', 'csv'])
+    choice(type === 'json' ? 'Full report · JSON' : 'All requests · CSV', () => {
+      const columns = ['seq', 'at', 'path', 'asset', 'status', 'ms', 'bytes', 'pageMs'];
+      const body =
+        type === 'json'
+          ? JSON.stringify(report, null, 2)
+          : [
+              columns.join(','),
+              ...report.samples.map((s) => columns.map((k) => s[k] ?? '').join(',')),
+            ].join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(
+        new Blob([body], { type: type === 'json' ? 'application/json' : 'text/csv' }),
+      );
+      a.download = 'load-lab-' + report.id + '.' + type;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+};
+document.documentElement.classList.toggle('dark', read('lab-dark', false) === true);
+$('theme').onclick = () => save('lab-dark', document.documentElement.classList.toggle('dark'));
+
+let token = '',
+  identity = null,
+  timer,
+  site,
+  estimate,
+  fileVersion = 0;
+try {
+  token = sessionStorage.getItem('lab-access') || '';
+} catch {}
+function signOut(reason = '') {
+  clearTimeout(timer);
+  token = '';
+  try {
+    sessionStorage.removeItem('lab-access');
+  } catch {}
+  if (identity) {
+    location.reload();
+    return;
+  }
+  text('authError', reason);
+  $('login').querySelector('button').disabled = false;
+  $('key').focus();
+}
+$('login').onsubmit = async (e) => {
+  e.preventDefault();
+  clearTimeout(timer);
+  token = $('key').value.trim();
+  $('key').value = '';
+  text('authError', '');
+  $('login').querySelector('button').disabled = true;
+  await poll();
+  $('login').querySelector('button').disabled = false;
+  if (identity && token && !identity.tenant)
+    try {
+      sessionStorage.setItem('lab-access', token);
+    } catch {}
+};
+function downloadJson(data, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('account').onclick = () => {
+  dialog('Account');
+  $('content').append(
+    element('p', [identity.tenant, identity.name, identity.role].filter(Boolean).join(' · ')),
+  );
+  if (identity.role === 'operator')
+    choice('Download audit log', async () => {
+      try {
+        downloadJson(await api('audit'), 'load-lab-audit.json');
+      } catch (err) {
+        message(err.message);
+      }
+    });
+  choice('Domain verification', openRegistry);
+  choice('Sign out', () => signOut());
+};
+$('sites').onclick = () => page(false, true);
+
+function refreshEstimate() {
+  estimate = null;
+  $('downloadSite').disabled = true;
+  $('bars').replaceChildren();
+  $('secondsTable').hidden = true;
+  $('values').replaceChildren();
+  $('bars').setAttribute('aria-label', 'No model yet');
+  text('estimate', 'Completed visits by second');
+  text('modelError', '');
+  if (!site) return;
+  try {
+    estimate = modelVisits(site, {
+      pattern: $('shape').value,
+      users: $('size').valueAsNumber,
+      duration: $('span').valueAsNumber,
+      think: $('delay').valueAsNumber,
+    });
+  } catch (err) {
+    text('modelError', err.message);
+    return;
+  }
+  const { completed, unfinished, perSecond } = estimate;
+  text('estimate', countLabel(completed, 'completed visit') + ' · ' + unfinished + ' unfinished');
+  const high = Math.max(...perSecond, 1),
+    width = Math.max(200, $('bars').clientWidth - 20),
+    step = width / perSecond.length;
+  $('bars').setAttribute('aria-label', 'Modelled visit completions per second: ' + perSecond.join(', '));
+  $('bars').setAttribute('viewBox', '0 0 ' + (width + 20) + ' 164');
+  $('bars').innerHTML =
+    '<text x="1" y="13" fill="currentColor">Peak · ' +
+    Math.max(...perSecond) +
+    ' visits/s</text>' +
+    perSecond
+      .map((n, i) => {
+        const height = (n * 104) / high;
+        const middle = 10 + step * (i + 0.5);
+        return (
+          '<rect fill="currentColor" x="' +
+          (middle - step * 0.38) +
+          '" width="' +
+          step * 0.76 +
+          '" y="' +
+          (133 - height) +
+          '" height="' +
+          height +
+          '"><title>Second ' +
+          (i + 1) +
+          ' · ' +
+          n +
+          ' visits</title></rect>' +
+          (n && step >= 18
+            ? '<text text-anchor="middle" x="' +
+              middle +
+              '" y="' +
+              (127 - height) +
+              '" fill="currentColor">' +
+              n +
+              '</text>'
+            : '')
+        );
+      })
+      .join('') +
+    '<path stroke="currentColor" d="M10 134H' +
+    (width + 10) +
+    '"/><text x="10" y="156" fill="currentColor">0 s</text><text text-anchor="end" x="' +
+    (width + 10) +
+    '" y="156" fill="currentColor">' +
+    perSecond.length +
+    ' s</text>';
+  $('secondsTable').hidden = false;
+  for (const [i, value] of perSecond.entries()) {
+    const row = $('values').insertRow();
+    row.insertCell().textContent = i + 1;
+    row.insertCell().textContent = value;
+  }
+  $('downloadSite').disabled = false;
+}
+let chartWidth = 0;
+new ResizeObserver(([entry]) => {
+  if (chartWidth !== entry.contentRect.width) {
+    chartWidth = entry.contentRect.width;
+    requestAnimationFrame(refreshEstimate);
+  }
+}).observe($('bars'));
+for (const id of ['shape', 'size', 'span', 'delay']) $(id).oninput = refreshEstimate;
+$('capture').onchange = () => importCapture($('capture').files[0]);
+$('sample').onclick = () => {
+  $('capture').value = '';
+  importCapture(null, true);
+};
+async function importCapture(file, sample = false) {
+  const version = ++fileVersion;
+  site = null;
+  setEvidence(null);
+  refreshEstimate();
+  text('fileError', '');
+  text('siteOrigin', 'Waiting for a capture');
+  text('when', 'Choose a file to see the observed timings.');
+  $('observedStats').replaceChildren();
+  if (!file && !sample) return;
+  try {
+    if (file?.size > 10 * 1024 * 1024) throw Error('File exceeds 10 MiB.');
+    const raw = sample ? await api('example') : JSON.parse(await file.text());
+    if (version !== fileVersion) return;
+    site = readObservation(raw);
+    // Compare locally. No imported hostname or capture is sent to the API.
+    api('domains')
+      .then((records) => {
+        if (version === fileVersion) matchEvidence(records);
+      })
+      .catch(() => {});
+    text('siteOrigin', new URL(site.origin).host);
+    text('when', new Date(site.observed).toLocaleString() + ' · HTTP ' + site.status);
+    for (const [label, value] of [
+      ['First byte', latency(site.ttfbMs)],
+      ['DOM ready', latency(site.domMs)],
+      ['Page load', latency(site.loadMs)],
+      ['Resources', site.resources],
+      ['Resource P95', latency(site.resourceP95)],
+      ['Known transfer', site.knownSizes ? amount(site.knownBytes) : '—'],
+    ]) {
+      const node = element('div', label);
+      node.append(element('strong', value));
+      $('observedStats').append(node);
+    }
+    text(
+      'when',
+      $('when').textContent +
+        ' · Sizes available for ' +
+        site.knownSizes +
+        ' of ' +
+        site.resources +
+        ' resources',
+    );
+    refreshEstimate();
+    if (innerWidth <= 780) $('siteOrigin').closest('.plot').scrollIntoView({ block: 'start' });
+  } catch (err) {
+    if (version !== fileVersion) return;
+    text(
+      'fileError',
+      err instanceof SyntaxError || err instanceof TypeError
+        ? 'Invalid capture. Choose a single-page HAR or observation JSON.'
+        : err.message,
+    );
+  }
+}
+$('downloadSite').onclick = () => {
+  if (site && estimate)
+    downloadJson(
+      {
+        observation: site,
+        ...(evidence ? { dnsObservation: evidence } : {}),
+        estimate,
+        assumption: 'Constant observed load time. No concurrent traffic was generated. No capacity claim.',
+      },
+      'site-analysis.json',
+    );
+};
+fill(defaults);
+render(null);
+if (token) poll();
+let evidence = null;
+function setEvidence(record) {
+  evidence = record;
+  $('domainEvidence').hidden = !record;
+  text(
+    'domainEvidence',
+    record
+      ? 'DNS matched ' +
+          new Date(record.checked).toLocaleString() +
+          ' · ' +
+          record.kind +
+          ' record. Check the registry for current status.'
+      : '',
+  );
+}
+function matchEvidence(records) {
+  if (!site) return;
+  const match = records.find(
+    (row) => row.host === new URL(site.origin).hostname && row.state === 'verified',
+  );
+  setEvidence(
+    match ? { host: match.host, kind: match.kind, checked: match.checked, expires: match.expires } : null,
+  );
+}
+let loadingDomains = false,
+  refreshTimer;
+function openRegistry() {
+  $('issue').hidden = identity.role !== 'operator';
+  $('hostname').value = site ? new URL(site.origin).hostname : '';
+  $('records').replaceChildren();
+  $('registry').showModal();
+  $('registry').scrollTop = 0;
+  loadDomains();
+}
+$('domains').onclick = openRegistry;
+$('dismiss').onclick = () => $('registry').close();
+$('registry').onclose = () => clearTimeout(refreshTimer);
+$('authority').onchange = () => {
+  const delegated = $('authority').value === 'delegated';
+  $('approval').hidden = !delegated;
+  $('reference').required = delegated;
+};
+$('issue').onsubmit = (e) => {
+  e.preventDefault();
+  const kind = $('authority').value;
+  loadDomains({
+    action: 'issue',
+    host: $('hostname').value.trim(),
+    kind,
+    reference: kind === 'delegated' ? $('reference').value.trim() : '',
+  });
+};
+$('reloadDomains').onclick = () => loadDomains();
+
+function recordCard(row) {
+  const card = element('article', '');
+  const line = element('div', '');
+  line.className = 'row';
+  const badge = element('span', row.state[0].toUpperCase() + row.state.slice(1));
+  badge.className = row.state;
+  line.append(element('strong', row.host), badge);
+  card.append(
+    line,
+    element(
+      'small',
+      [row.kind === 'owner' ? 'Owner' : 'Delegated', row.reference, row.issuedBy]
+        .filter(Boolean)
+        .join(' · '),
+    ),
+  );
+  const date = (ms) => new Date(ms).toLocaleString();
+  if (row.checked) card.append(element('small', 'DNS matched ' + date(row.checked)));
+  card.append(
+    element('small', row.revoked ? 'Revoked ' + date(row.revoked) : 'Expiry · ' + date(row.expires)),
+  );
+  if (!row.value) return card;
+  if (row.state === 'pending') {
+    card.append(
+      element(
+        'p',
+        'Publish both fields as a single TXT record, then check DNS. Use the copy buttons for each field.',
+      ),
+    );
+    for (const [title, value] of [
+      ['TXT name', row.name],
+      ['TXT value', row.value],
+    ]) {
+      const label = element('div', title);
+      label.className = 'label';
+      const code = element('code', value);
+      code.tabIndex = 0;
+      const copy = element('button', 'Copy ' + title);
+      copy.className = 'link';
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          copy.textContent = 'Copied';
+        } catch {
+          copy.textContent = 'Select the text above to copy';
+        }
+      };
+      card.append(label, code, copy);
+    }
+  }
+  const actions = element('div', '');
+  actions.className = 'row';
+  const check = element('button', row.state === 'verified' ? 'Recheck DNS' : 'Check DNS');
+  check.className = 'primary';
+  check.onclick = () => loadDomains({ action: 'check', id: row.id });
+  const revoke = element('button', 'Revoke');
+  revoke.onclick = () => {
+    if (confirm('Revoke the record for ' + row.host + '? A new DNS challenge will be required.'))
+      loadDomains({ action: 'revoke', id: row.id });
+  };
+  actions.append(check, revoke);
+  card.append(actions);
+  return card;
+}
+async function loadDomains(command) {
+  if (loadingDomains) return;
+  loadingDomains = true;
+  clearTimeout(refreshTimer);
+  const status = $('domainStatus');
+  status.className = '';
+  status.textContent = command?.action === 'check' ? 'Checking DNS…' : 'Loading records…';
+  const buttons = () => document.querySelectorAll('#registry button:not(#dismiss)');
+  buttons().forEach((b) => (b.disabled = true));
+  try {
+    const changed = command ? await api('domains', command) : null;
+    const records = await api('domains');
+    matchEvidence(records);
+    records.sort(
+      (a, b) => Number(b.id === changed?.id) - Number(a.id === changed?.id) || b.issued - a.issued,
+    );
+    $('records').replaceChildren(...records.map(recordCard));
+    status.textContent = records.length ? '' : 'No domains registered.';
+    if (changed) {
+      status.textContent =
+        command.action === 'issue'
+          ? 'Challenge created. Publish the record within one hour.'
+          : command.action === 'revoke'
+            ? 'Record revoked. Remove its TXT value from DNS.'
+            : changed.state === 'verified'
+              ? 'Exact DNS match recorded for ' + changed.host + '.'
+              : changed.state === 'revoked'
+                ? 'Verification ended because DNS could not be confirmed. Create a new challenge and replace the old TXT value.'
+                : 'No match or DNS unavailable. Check the TXT value and allow time for DNS changes.';
+      if (command.action === 'issue') $('reference').value = '';
+      status.scrollIntoView({ block: 'start' });
+    }
+  } catch (err) {
+    status.className = 'bad';
+    status.textContent = err.message + ' Refresh to see current records.';
+  } finally {
+    loadingDomains = false;
+    buttons().forEach((b) => (b.disabled = false));
+    if ($('registry').open) refreshTimer = setTimeout(() => loadDomains(), 60000);
+  }
+}
