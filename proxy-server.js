@@ -28,7 +28,7 @@ import {
   validateScheduleInput,
 } from './tenancy.js';
 
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']],
@@ -72,6 +72,8 @@ export async function serve({
   db = ':memory:',
   options = {},
   logStream = null,
+  openAccess = false,
+  domainVerificationEnabled = !openAccess,
 } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535 || port === appPort)
     throw Error('Choose distinct, valid ports.');
@@ -85,10 +87,20 @@ export async function serve({
   const domains = registry(storage, dns);
   const obs = createObservability({ version: VERSION, logStream });
   const idempotency = new Map();
+  const isOpenLocal = Boolean(openAccess && !access);
   let closing = false;
   let denied = 0;
+  let analyzingUrl = false;
 
   async function identify(header) {
+    if (!header && isOpenLocal) {
+      return {
+        name: 'local-operator',
+        role: 'org_admin',
+        orgId: DEFAULT_ORG_ID,
+        provider: 'local',
+      };
+    }
     const sessionHash = extractSessionToken(header);
     if (sessionHash) {
       const s = storage.getSessionByHash(sessionHash);
@@ -288,6 +300,8 @@ export async function serve({
               storage: storage.healthy(),
               version: VERSION,
               oidcEnabled: Boolean(access?.oidcClient),
+              openAccess: isOpenLocal,
+              domainVerificationEnabled: Boolean(domainVerificationEnabled),
             });
           }
           if (pathname === '/api/domains') {
@@ -446,6 +460,126 @@ export async function serve({
             storage.record(identity.name, 'auth.logout');
           }
           return reply(200, { signedOut: true });
+        }
+
+        // ---------------- POST /api/analyze-url (single-visit probe, max 1 in-flight) ----------------
+        if (req.method === 'POST' && pathname === '/api/analyze-url') {
+          if (!canRunTests(identity.role)) {
+            storage.record(identity.name, 'denied');
+            return reply(403, 'Operator access required.');
+          }
+          const input = await readJsonBody(req, 4096);
+          let rawUrl = typeof input?.url === 'string' ? input.url.trim() : '';
+          if (!rawUrl || rawUrl.length > 2048) return reply(400, 'Enter a valid http:// or https:// URL.');
+          if (!/^https?:\/\//i.test(rawUrl)) {
+            if (rawUrl.includes('://')) return reply(400, 'Only http:// and https:// URLs are supported.');
+            rawUrl = 'https://' + rawUrl;
+          }
+          let targetUrl;
+          try {
+            targetUrl = new URL(rawUrl);
+          } catch {
+            return reply(400, 'Enter a valid http:// or https:// URL.');
+          }
+          if (
+            !['http:', 'https:'].includes(targetUrl.protocol) ||
+            targetUrl.username ||
+            targetUrl.password ||
+            !targetUrl.hostname ||
+            targetUrl.hostname.length > 255
+          ) {
+            return reply(400, 'Enter a valid http:// or https:// URL without credentials.');
+          }
+          if (analyzingUrl) return reply(409, 'Another URL analysis is already in progress.');
+          analyzingUrl = true;
+          try {
+            let currentUrl = targetUrl;
+            let redirects = 0;
+            const startMs = performance.now();
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 15000);
+            try {
+              let resProbe;
+              while (true) {
+                resProbe = await fetch(currentUrl.href, {
+                  method: 'GET',
+                  redirect: 'manual',
+                  signal: controller.signal,
+                  headers: {
+                    'user-agent': 'LoadLab-SingleVisit/' + VERSION,
+                    accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+                  },
+                });
+                const loc = resProbe.headers.get('location');
+                if (resProbe.status >= 300 && resProbe.status < 400 && loc) {
+                  await resProbe.body?.cancel().catch(() => {});
+                  if (redirects >= 5) return reply(502, 'Target exceeded maximum redirect limit (5).');
+                  let nextUrl;
+                  try {
+                    nextUrl = new URL(loc, currentUrl.href);
+                  } catch {
+                    return reply(502, 'Redirect target URL was invalid.');
+                  }
+                  if (!['http:', 'https:'].includes(nextUrl.protocol) || nextUrl.username || nextUrl.password) {
+                    return reply(502, 'Redirect target used an unsupported URL scheme.');
+                  }
+                  currentUrl = nextUrl;
+                  redirects++;
+                  continue;
+                }
+                break;
+              }
+              const ttfbMs = Math.max(1, Math.round(performance.now() - startMs));
+              const maxBytes = 5 * 1024 * 1024;
+              let totalBytes = 0;
+              let truncated = false;
+              if (resProbe.body) {
+                const reader = resProbe.body.getReader();
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  totalBytes += value.byteLength;
+                  if (totalBytes >= maxBytes) {
+                    totalBytes = maxBytes;
+                    truncated = true;
+                    await reader.cancel().catch(() => {});
+                    break;
+                  }
+                }
+              }
+              const loadMs = Math.max(ttfbMs, Math.round(performance.now() - startMs));
+              const contentType = (resProbe.headers.get('content-type') || '').split(';')[0].trim();
+              const serverHdr = resProbe.headers.get('server') || '';
+              const cacheControl = resProbe.headers.get('cache-control') || '';
+              const contentEncoding = resProbe.headers.get('content-encoding') || '';
+              storage.record(identity.name, 'analyze_url');
+              return reply(200, {
+                origin: currentUrl.origin,
+                finalUrl: currentUrl.origin + currentUrl.pathname,
+                observed: new Date().toISOString(),
+                status: resProbe.status,
+                ttfbMs,
+                domMs: loadMs,
+                loadMs,
+                bytes: totalBytes,
+                contentType,
+                server: serverHdr,
+                cacheControl,
+                contentEncoding,
+                redirects,
+                truncated,
+                provenance: 'single_visit_probe',
+                resources: [{ ms: loadMs, bytes: totalBytes }],
+              });
+            } catch (err) {
+              if (err?.name === 'AbortError') return reply(502, 'Request timed out after 15 seconds.');
+              return reply(502, 'Could not fetch URL: ' + (err?.cause?.message || err?.message || 'network error'));
+            } finally {
+              clearTimeout(timer);
+            }
+          } finally {
+            analyzingUrl = false;
+          }
         }
 
         // ---------------- Legacy-strict routes (2048-byte limit, operator+) ----------------
@@ -685,10 +819,16 @@ export async function serve({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cfg = serviceConfig(process.env.LAB_DATA_DIR || '.lab-data');
+  const openAccess =
+    process.env.LAB_REQUIRE_AUTH !== '1' &&
+    process.env.LAB_POLICY === undefined &&
+    process.env.LAB_SEAL_KEY === undefined;
   const app = await serve({
     ...cfg,
     port: Number(process.env.PORT ?? 3000),
     appPort: process.env.LAB_APP_PORT ? Number(process.env.LAB_APP_PORT) : undefined,
+    openAccess,
+    domainVerificationEnabled: !openAccess,
     logStream: (line) => console.log(line),
   });
   console.log('Load Lab is ready at ' + app.origin);

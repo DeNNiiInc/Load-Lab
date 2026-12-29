@@ -113,8 +113,27 @@
       <section id="analysis" hidden>
         <div class="grid">
           <div class="panel">
+            <form id="urlAnalyzeForm">
+              <h2>Website URL analysis</h2>
+              <p>
+                Enter any website URL to run one single page request (no domain verification, no stress
+                traffic) and feed the offline capacity model.
+              </p>
+              <label for="siteUrl">Website URL</label>
+              <input
+                id="siteUrl"
+                type="text"
+                placeholder="https://example.com"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <p id="urlError" role="alert" class="bad"></p>
+              <button id="analyzeUrlBtn" class="primary" type="submit">Analyze URL</button>
+            </form>
+            <hr />
             <h2>Browser capture</h2>
-            <button id="domains" type="button">Domain verification</button>
+            <button id="domains" type="button" hidden>Domain verification</button>
             <button id="sample" class="link">Open example.com sample</button>
             <p>
               Import one page from a HAR file or an observation JSON. This tab reads the file locally. No
@@ -588,7 +607,7 @@
           </div>
         </section>
       </div>
-      <footer>Beyond Cloud Technology <span>Load Lab / v2.3.0</span></footer>
+      <footer>Beyond Cloud Technology <span>Load Lab / v2.3.1</span></footer>
     </main>
     <dialog id="registry" aria-labelledby="registryTitle">
       <div class="row">

@@ -22,7 +22,7 @@ public class StorageAnalyticsObservabilityTests
         var health = await http.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Contains("frame-ancestors 'none'", health.Headers.GetValues("Content-Security-Policy").First());
-        Assert.Contains("2.3.0", await health.Content.ReadAsStringAsync());
+        Assert.Contains("2.3.1", await health.Content.ReadAsStringAsync());
 
         var ready = await http.GetAsync("/ready");
         Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
@@ -120,5 +120,112 @@ public class StorageAnalyticsObservabilityTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void Store_WalModeAllowsTwoConcurrentConnectionsWithoutLockError()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "loadlab-cs-wal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var db = Path.Combine(dir, "reports.sqlite");
+            using var s1 = new LoadLabStore(db);
+            using var s2 = new LoadLabStore(db);
+            s1.Record("actor-a", "wal-write-a");
+            s2.Record("actor-b", "wal-write-b");
+            var actions = s1.Audit(limit: 50).Select(a => a.Action).ToList();
+            Assert.Contains("wal-write-a", actions);
+            Assert.Contains("wal-write-b", actions);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task Server_OpenAccessAndAnalyzeUrlWorkWithoutTokenOrDomainVerification()
+    {
+        var listener = new HttpListener();
+        var probePort = GetFreePort();
+        listener.Prefixes.Add($"http://127.0.0.1:{probePort}/");
+        listener.Start();
+        var serverTask = Task.Run(async () =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                var ctx = await listener.GetContextAsync();
+                if (ctx.Request.Url?.AbsolutePath == "/redirect")
+                {
+                    ctx.Response.StatusCode = 302;
+                    ctx.Response.RedirectLocation = "/landing";
+                    ctx.Response.Close();
+                }
+                else
+                {
+                    var bytes = Encoding.UTF8.GetBytes("<html><body>Native Probe OK</body></html>");
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "text/html; charset=utf-8";
+                    ctx.Response.ContentLength64 = bytes.Length;
+                    await ctx.Response.OutputStream.WriteAsync(bytes);
+                    ctx.Response.Close();
+                }
+            }
+        });
+
+        try
+        {
+            var op = AuthService.NewOperator();
+            var auth = AuthService.CreateLocal([op]);
+            await using var srv = await LoadLabServer.StartAsync(port: 0, customAuth: auth, openAccess: true);
+            using var http = new HttpClient { BaseAddress = new Uri(srv.Origin) };
+
+            // No Authorization header required in openAccess mode
+            var statusRes = await http.GetAsync("/api/status");
+            Assert.Equal(HttpStatusCode.OK, statusRes.StatusCode);
+            var statusJson = JsonDocument.Parse(await statusRes.Content.ReadAsStringAsync()).RootElement;
+            Assert.True(statusJson.GetProperty("openAccess").GetBoolean());
+            Assert.False(statusJson.GetProperty("domainVerificationEnabled").GetBoolean());
+            Assert.Equal("2.3.1", statusJson.GetProperty("version").GetString());
+
+            // Direct single-visit URL analysis follows redirect
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/analyze-url");
+            req.Headers.TryAddWithoutValidation("Origin", srv.Origin);
+            req.Headers.TryAddWithoutValidation("X-Load-Lab", "dashboard");
+            req.Content = new StringContent(JsonSerializer.Serialize(new { url = $"http://127.0.0.1:{probePort}/redirect" }), Encoding.UTF8, "application/json");
+            var probeRes = await http.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, probeRes.StatusCode);
+            var probe = JsonDocument.Parse(await probeRes.Content.ReadAsStringAsync()).RootElement;
+            Assert.Equal(200, probe.GetProperty("status").GetInt32());
+            Assert.Equal(1, probe.GetProperty("redirects").GetInt32());
+            Assert.Equal($"http://127.0.0.1:{probePort}/landing", probe.GetProperty("finalUrl").GetString());
+            Assert.Equal("single_visit_probe", probe.GetProperty("provenance").GetString());
+            Assert.True(probe.GetProperty("bytes").GetInt64() > 0);
+            Assert.True(probe.GetProperty("ttfbMs").GetInt32() >= 1);
+
+            await serverTask;
+
+            // Reject invalid scheme
+            using var bad = new HttpRequestMessage(HttpMethod.Post, "/api/analyze-url");
+            bad.Headers.TryAddWithoutValidation("Origin", srv.Origin);
+            bad.Headers.TryAddWithoutValidation("X-Load-Lab", "dashboard");
+            bad.Content = new StringContent(JsonSerializer.Serialize(new { url = "file:///etc/passwd" }), Encoding.UTF8, "application/json");
+            Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(bad)).StatusCode);
+        }
+        finally
+        {
+            listener.Stop();
+            listener.Close();
+        }
+    }
+
+    private static int GetFreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
     }
 }

@@ -31,7 +31,7 @@ test('/health, /ready, Prometheus metrics, traces, audit verify, and Idempotency
 
   const health = await fetch(app.origin + '/health');
   assert.equal(health.status, 200);
-  assert.equal((await health.json()).version, '2.3.0');
+  assert.equal((await health.json()).version, '2.3.1');
 
   const ready = await fetch(app.origin + '/ready');
   assert.equal(ready.status, 200);

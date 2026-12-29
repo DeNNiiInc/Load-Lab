@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.3.1 — Open Local Access, Direct URL Analysis & SQLite WAL Concurrency
+
+### Added
+- **Direct single-visit URL analysis (`POST /api/analyze-url`)** in both Node.js and `.NET 11`: enter any `http://` or `https://` website URL in **Site analysis** (no domain verification required) to run one single HTTP GET probe (max 1 in-flight, max 5 redirects, 15 s timeout, 5 MiB body cap) and feed the offline capacity model.
+
+### Changed
+- **Open local access by default**: both the Node.js CLI and `.NET 11` desktop/server apps now open straight into the dashboard without requiring a login token unless `LAB_REQUIRE_AUTH=1` or corporate policy (`LAB_POLICY` / `LAB_SEAL_KEY`) is configured.
+- **Domain verification UI hidden in standalone/open-access mode**: the DNS TXT dialog button is only shown when `domainVerificationEnabled` is enabled by the server.
+- **SQLite `"database is locked"` fix**: switched `.NET 11` (`LoadLabStore`) and Node.js standalone mode (`LAB_EXCLUSIVE_DB !== '1'`) to WAL journal mode with a 10 s `busy_timeout`, transient busy/locked retries in `.NET 11`, and properly awaited WinForms shutdown.
+- Bumped version to `2.3.1`.
+
+### Preserved
+- Active multi-user workload engine remains strictly bounded to isolated local fixtures and explicitly opted-in loopback local applications (`X-Load-Lab: allow`).
+- Corporate policy mode, RS256 `at+jwt` / OIDC / session auth, and `domains.js` baseline tests remain intact.
+
 ## v2.3.0 — Enterprise Platform, Analytics & Observability
 
 ### Added

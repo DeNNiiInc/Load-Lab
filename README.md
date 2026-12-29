@@ -1,4 +1,4 @@
-# Load Lab · Website Stress Test (v2.3.0)
+# Load Lab · Website Stress Test (v2.3.1)
 
 Enterprise-grade performance analysis, baseline comparison, observability, and bounded local workload testing — zero external CDN dependencies, pure Node.js 24+ ESM.
 
@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-Open the loopback address printed in the terminal (default `http://127.0.0.1:3000/`). On first start, open the printed `accounts.json` path privately and copy the operator's 64-character hex key into **Sign in**. Never commit or share access keys.
+Open the loopback address printed in the terminal (default `http://127.0.0.1:3000/`). Local and standalone runs open straight into the workspace without a login token or domain verification prompt. Set `LAB_REQUIRE_AUTH=1` to require local access keys from `accounts.json`, or configure `LAB_POLICY` / `LAB_SEAL_KEY` for corporate RS256/OIDC mode. Never commit or share access keys.
 
 For crash-supervised single-host execution:
 
@@ -21,7 +21,7 @@ For crash-supervised single-host execution:
 npm run start:managed
 ```
 
-## Key Capabilities (v2.3.0)
+## Key Capabilities (v2.3.1)
 
 - **Bounded Local Workload Engine**: Steady, ramp, burst, and deterministic random patterns against built-in local fixtures or an explicitly opted-in loopback HTTP app (`LAB_APP_PORT` + `X-Load-Lab: allow`). Strict 1–12 virtual users, 2–60 s duration, 20 starts/s dispatcher ceiling, separate cancellation accounting.
 - **Enterprise Analytics & Reporting**:

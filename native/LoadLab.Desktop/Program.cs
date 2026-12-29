@@ -53,10 +53,14 @@ internal static class Program
 
     private static async Task RunHeadlessAsync(int port, string dataDir, int? appPort)
     {
+        bool openAccess = Environment.GetEnvironmentVariable("LAB_REQUIRE_AUTH") != "1"
+            && Environment.GetEnvironmentVariable("LAB_POLICY") is null
+            && Environment.GetEnvironmentVariable("LAB_SEAL_KEY") is null;
         await using var server = await LoadLabServer.StartAsync(
             port: port,
             dataDir: dataDir,
             appPort: appPort,
+            openAccess: openAccess,
             logStream: line => Console.WriteLine(line));
         Console.WriteLine($"Load Lab is ready at {server.Origin}");
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -73,13 +77,19 @@ internal sealed class MainForm : Form
     private readonly int? _appPort;
     private readonly Label _statusLabel;
     private readonly WebView2 _webView;
+    private readonly Button _copyKeyButton;
+    private readonly bool _openAccess;
     private LoadLabServer? _server;
+    private bool _shutdownComplete;
 
     public MainForm(int port, string dataDir, int? appPort)
     {
         _port = port;
         _dataDir = Path.GetFullPath(dataDir);
         _appPort = appPort;
+        _openAccess = Environment.GetEnvironmentVariable("LAB_REQUIRE_AUTH") != "1"
+            && Environment.GetEnvironmentVariable("LAB_POLICY") is null
+            && Environment.GetEnvironmentVariable("LAB_SEAL_KEY") is null;
 
         Text = $"Load Lab v{LoadLabVersion.Current} — Beyond Cloud Technology";
         Width = 1380;
@@ -133,7 +143,9 @@ internal sealed class MainForm : Form
             return b;
         }
 
-        btnPanel.Controls.Add(MakeBtn("Copy Operator Key", OnCopyKey));
+        _copyKeyButton = MakeBtn("Copy Operator Key", OnCopyKey);
+        _copyKeyButton.Visible = !_openAccess;
+        btnPanel.Controls.Add(_copyKeyButton);
         btnPanel.Controls.Add(MakeBtn("Open in Browser", (_, _) => OpenUrl(_server?.Origin)));
         btnPanel.Controls.Add(MakeBtn("Data Folder", (_, _) => OpenFolder(_dataDir)));
         btnPanel.Controls.Add(MakeBtn("Reload", (_, _) => _webView?.CoreWebView2?.Reload()));
@@ -152,14 +164,15 @@ internal sealed class MainForm : Form
         Controls.Add(toolbar);
 
         Load += async (_, _) => await InitializeAsync();
-        FormClosing += async (_, _) =>
+        FormClosing += async (_, e) =>
         {
-            if (_server is not null)
-            {
-                var srv = _server;
-                _server = null;
-                await srv.DisposeAsync();
-            }
+            if (_shutdownComplete || _server is null) return;
+            e.Cancel = true;
+            var srv = _server;
+            _server = null;
+            try { await srv.DisposeAsync(); } catch { }
+            _shutdownComplete = true;
+            Close();
         };
     }
 
@@ -167,7 +180,8 @@ internal sealed class MainForm : Form
     {
         try
         {
-            _server = await LoadLabServer.StartAsync(port: _port, dataDir: _dataDir, appPort: _appPort);
+            _server = await LoadLabServer.StartAsync(port: _port, dataDir: _dataDir, appPort: _appPort, openAccess: _openAccess);
+            _copyKeyButton.Visible = !_server.OpenAccess;
             _statusLabel.Text = $"● Online · {_server.Origin} · .NET {Environment.Version.Major}";
 
             var wv2Dir = Path.Combine(_dataDir, "WebView2");
