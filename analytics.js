@@ -390,7 +390,7 @@ export function renderExecutiveReport(run, { meta = {}, comparison = null, telem
   const recs = generateRecommendations(run, comparison, telemetry?.summary ?? null);
   const brandName = branding.displayName || 'Beyond Cloud Technology · Load Lab';
   const accent = /^#[0-9a-fA-F]{6}$/.test(branding.primaryColor || '') ? branding.primaryColor : '#006c56';
-  const footerNote = branding.footerNote || 'Generated locally by Load Lab v2.3.1. Do not cite synthetic fixture runs as production capacity.';
+  const footerNote = branding.footerNote || 'Generated locally by Load Lab v2.3.2. Do not cite synthetic fixture runs as production capacity.';
   const maxBucket = Math.max(1, ...hist.map((b) => b.count));
 
   return `<!doctype html>

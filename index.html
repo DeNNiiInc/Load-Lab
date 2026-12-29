@@ -155,12 +155,12 @@
             </select>
             <div class="pair">
               <div>
-                <label for="size">Virtual users</label>
-                <input type="number" required min="1" max="12" id="size" value="8" />
+                <label for="size">Virtual users (1–2000)</label>
+                <input type="number" required min="1" max="2000" id="size" value="8" />
               </div>
               <div>
-                <label for="span">Duration (s)</label>
-                <input type="number" required min="2" max="60" id="span" value="30" />
+                <label for="span">Duration (s, up to 3600)</label>
+                <input type="number" required min="2" max="3600" id="span" value="30" />
               </div>
             </div>
             <label for="delay">Think time (ms)</label>
@@ -517,6 +517,20 @@
               <option value="app" disabled>Local app · not connected</option>
             </select>
             <p id="description"></p>
+            <div id="localAppBox" class="local-app-box">
+              <label for="localAppUrl">Local app URL (loopback only)</label>
+              <div class="inline-connect">
+                <input
+                  id="localAppUrl"
+                  type="text"
+                  placeholder="http://127.0.0.1:8080"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button id="connectLocalApp" type="button">Connect</button>
+              </div>
+              <p id="localAppStatus" class="muted-note" role="status"></p>
+            </div>
             <fieldset class="profile">
               <legend>Traffic pattern</legend>
               <div id="patterns"></div>
@@ -607,7 +621,7 @@
           </div>
         </section>
       </div>
-      <footer>Beyond Cloud Technology <span>Load Lab / v2.3.1</span></footer>
+      <footer>Beyond Cloud Technology <span>Load Lab / v2.3.2</span></footer>
     </main>
     <dialog id="registry" aria-labelledby="registryTitle">
       <div class="row">

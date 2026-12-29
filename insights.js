@@ -1,4 +1,4 @@
-import { usersAt, validate, defaults } from './model.js';
+import { usersAt, defaults, patterns } from './model.js';
 
 function number(value, max = 3600000) {
   if (!Number.isFinite(value) || value < 0 || value > max)
@@ -208,28 +208,81 @@ export function analyzeObservationBottlenecks(observation) {
   return insights;
 }
 
-// Discrete 100 ms scheduling steps. This pure calculation does no I/O and has no endpoint.
-export function modelVisits(observation, settings) {
-  const { pattern, users, think, duration } = validate({ ...defaults, ...settings });
+function validateOfflineSettings(settings = {}) {
+  const merged = {
+    pattern: settings.pattern ?? defaults.pattern,
+    users: settings.users ?? defaults.users,
+    duration: settings.duration ?? defaults.duration,
+    think: settings.think ?? defaults.think,
+  };
+  if (typeof merged.pattern !== 'string' || !Object.hasOwn(patterns, merged.pattern)) {
+    throw Error('Choose a supported traffic pattern.');
+  }
+  for (const [k, min, max] of [
+    ['users', 1, 2000],
+    ['duration', 2, 3600],
+    ['think', 100, 3000],
+  ]) {
+    if (!Number.isInteger(merged[k]) || merged[k] < min || merged[k] > max) {
+      throw Error(k + ' must be a whole number from ' + min + ' to ' + max + '.');
+    }
+  }
+  return merged;
+}
+
+// Discrete 100 ms scheduling steps using exact slot grouping. Pure calculation: no I/O, no endpoint.
+export function modelVisits(observation, settings = {}) {
+  const { pattern, users, think, duration } = validateOfflineSettings(settings);
   const ms = number(observation.loadMs);
   if (!ms) throw Error('Page load time is required.');
-  const end = duration * 1000,
-    ready = Array(users).fill(0);
+  const end = duration * 1000;
+  const steps = duration * 10;
+  const stepTicks = Math.max(1, Math.ceil((ms + think) / 100));
+  const sched = new Int32Array(steps);
+  for (let k = 0; k < steps; k++) {
+    sched[k] = usersAt({ pattern, users }, k / steps);
+  }
   let started = 0,
     completed = 0;
-  const perSecond = Array(duration).fill(0);
-  for (let t = 0; t < end; t += 100) {
-    const scheduled = usersAt({ pattern, users }, t / end);
-    for (let i = 0; i < scheduled; i++)
-      if (t >= ready[i]) {
-        started++;
-        ready[i] = t + ms + think;
-        if (t + ms <= end) {
-          completed++;
-          perSecond[Math.min(duration - 1, Math.floor((t + ms) / 1000))]++;
+  const perSecond = new Array(duration).fill(0);
+
+  if (pattern === 'ramp') {
+    let prev = 0;
+    for (let k = 0; k < steps; k++) {
+      if (sched[k] > prev) {
+        const count = sched[k] - prev;
+        prev = sched[k];
+        for (let tTick = k; tTick < steps; tTick += stepTicks) {
+          started += count;
+          const finishMs = tTick * 100 + ms;
+          if (finishMs <= end) {
+            completed += count;
+            perSecond[Math.min(duration - 1, Math.floor(finishMs / 1000))] += count;
+          }
         }
       }
+    }
+  } else {
+    const levels = [...new Set(sched)].filter((v) => v > 0).sort((a, b) => a - b);
+    let prevU = 0;
+    for (const u of levels) {
+      const count = u - prevU;
+      prevU = u;
+      let readyTick = 0;
+      for (let k = 0; k < steps; k++) {
+        if (sched[k] >= u && k >= readyTick) {
+          started += count;
+          readyTick = k + stepTicks;
+          const finishMs = k * 100 + ms;
+          if (finishMs <= end) {
+            completed += count;
+            perSecond[Math.min(duration - 1, Math.floor(finishMs / 1000))] += count;
+          }
+        }
+      }
+    }
   }
+
   return {
     mode: 'Offline estimate at constant page time',
     pattern,

@@ -4,7 +4,7 @@ namespace LoadLab.Core;
 
 public static class LoadLabVersion
 {
-    public const string Current = "2.3.1";
+    public const string Current = "2.3.2";
 }
 
 public sealed record RunConfig(

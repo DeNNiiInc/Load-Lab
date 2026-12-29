@@ -1,4 +1,4 @@
-# Load Lab · Website Stress Test (v2.3.1)
+# Load Lab · Website Stress Test (v2.3.2)
 
 Enterprise-grade performance analysis, baseline comparison, observability, and bounded local workload testing — zero external CDN dependencies, pure Node.js 24+ ESM.
 
@@ -21,7 +21,7 @@ For crash-supervised single-host execution:
 npm run start:managed
 ```
 
-## Key Capabilities (v2.3.1)
+## Key Capabilities (v2.3.2)
 
 - **Bounded Local Workload Engine**: Steady, ramp, burst, and deterministic random patterns against built-in local fixtures or an explicitly opted-in loopback HTTP app (`LAB_APP_PORT` + `X-Load-Lab: allow`). Strict 1–12 virtual users, 2–60 s duration, 20 starts/s dispatcher ceiling, separate cancellation accounting.
 - **Enterprise Analytics & Reporting**:
