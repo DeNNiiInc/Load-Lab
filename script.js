@@ -519,8 +519,10 @@ function navigate(name) {
   activePage = name;
   for (const [key, [btnId, secId]] of Object.entries(navMap)) {
     $(secId).hidden = key !== name;
-    if (key === name) $(btnId).setAttribute('aria-current', 'page');
-    else $(btnId).removeAttribute('aria-current');
+    if (key === name) {
+      $(btnId).setAttribute('aria-current', 'page');
+      $(btnId).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    } else $(btnId).removeAttribute('aria-current');
   }
   controls();
 }

@@ -85,6 +85,11 @@
             <button id="ovRefresh" class="link" type="button">Refresh</button>
           </div>
           <svg id="trendChart" class="wide-chart" role="img" aria-label="Latency percentile trend across retained runs"></svg>
+          <div class="legend-row" aria-hidden="true">
+            <span><i class="swatch swatch-p50"></i>P50</span>
+            <span><i class="swatch swatch-p95"></i>P95</span>
+            <span><i class="swatch swatch-p99"></i>P99</span>
+          </div>
           <p id="trendEmpty" class="muted-note">Run two or more tests to inspect latency trends across releases.</p>
         </div>
         <div class="two-col section-gap">
