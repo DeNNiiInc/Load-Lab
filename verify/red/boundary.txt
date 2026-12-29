@@ -1,0 +1,35 @@
+# made by 100x verify mutate
+# command: node --test --test-name-pattern=origin test/web.test.js
+# defect: proxy-server.js:63 edit: omit custom header check
+# exit: 1
+# digest: ff25a2a44f7136e3
+FAIL  boundary. a planted defect made the check fail at proxy-server.js:63: edit: omit custom header check (exit 1)
+✖ only UI assets are served, errors terminate, origin and body checks precede dispatch (108.9256ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 198.3211
+
+✖ failing tests:
+
+test at test\web.test.js:26:1
+✖ only UI assets are served, errors terminate, origin and body checks precede dispatch (108.9256ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  201 !== 403
+  
+      at TestContext.<anonymous> (file://<project>/test/web.test.js:54:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

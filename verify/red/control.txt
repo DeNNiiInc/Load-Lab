@@ -1,0 +1,34 @@
+# made by 100x verify mutate
+# command: node --test test/engine.test.js
+# defect: engine.js:215 edit: allow duplicate pause
+# exit: 1
+# digest: 6db4003d9366b906
+FAIL  control. a planted defect made the check fail at engine.js:215: edit: allow duplicate pause (exit 1)
+✔ closed schema, routes and workload limits (1.4107ms)
+✔ the preview and scheduler share deterministic integer users (0.3192ms)
+✔ nearest ranks, bytes, errors and cancellations reconcile (0.4952ms)
+✖ pause freezes time, stop drains once and rejects stale commands (127.1539ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 195.077
+
+✖ failing tests:
+
+test at test\engine.test.js:65:1
+✖ pause freezes time, stop drains once and rejects stale commands (127.1539ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file://<project>/test/engine.test.js:73:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:969:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }

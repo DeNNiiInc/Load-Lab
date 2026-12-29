@@ -1,0 +1,1 @@
+[{"file":"domains.js","find":"parts.join('') === row.value","replace":"true","why":"accept a mismatched TXT value"}]

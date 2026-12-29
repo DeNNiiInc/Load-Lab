@@ -1,17 +1,23 @@
 {
   "name": "stress-testing-tool",
-  "version": "1.0.0",
-  "description": "Website stress testing tool with CORS proxy",
-  "main": "proxy-server.js",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Bounded workload testing for isolated local websites",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node proxy-server.js",
-    "proxy": "node proxy-server.js"
+    "start:managed": "node supervisor.js",
+    "test": "node --test test/*.test.js",
+    "test:soak": "node soak.mjs",
+    "test:e2e": "node e2e.mjs && node managed.mjs && node registry.mjs"
   },
-  "keywords": [
-    "stress-testing",
-    "load-testing",
-    "cors-proxy"
-  ],
-  "author": "",
-  "license": "MIT"
+  "devDependencies": {
+    "playwright": "1.66.1"
+  },
+  "dependencies": {
+    "jose": "6.2.17"
+  }
 }

@@ -1,0 +1,88 @@
+# made by 100x verify mutate
+# command: node --test test/engine.test.js
+# defect: model.js:72 edit: count cancellations
+# exit: 1
+# digest: 24b5feee06e613b1
+FAIL  account. a planted defect made the check fail at model.js:72: edit: count cancellations (exit 1)
+✔ closed schema, routes and workload limits (1.3581ms)
+✔ the preview and scheduler share deterministic integer users (0.2928ms)
+✖ nearest ranks, bytes, errors and cancellations reconcile (1.1581ms)
+✖ pause freezes time, stop drains once and rejects stale commands (230.2432ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 299.8046
+
+✖ failing tests:
+
+test at test\engine.test.js:46:1
+✖ nearest ranks, bytes, errors and cancellations reconcile (1.1581ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   7,
+  -   6,
+      2,
+  +   5,
+  +   0,
+  +   35,
+      4,
+  +   7,
+  +   7,
+  +   3.5,
+  -   1,
+  -   30,
+  -   3,
+  -   6,
+  -   6,
+  -   3,
+      false
+    ]
+  
+      at TestContext.<anonymous> (file://<project>/test/engine.test.js:57:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1397:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:969:18)
+      at Test.postRun (node:internal/test_runner/test:1537:19)
+      at Test.run (node:internal/test_runner/test:1462:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:969:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [
+      7,     2,  5,
+      0,     35, 4,
+      7,     7,  3.5,
+      false
+    ],
+    expected: [
+      6,     2,  4,
+      1,     30, 3,
+      6,     6,  3,
+      false
+    ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\engine.test.js:65:1
+✖ pause freezes time, stop drains once and rejects stale commands (230.2432ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(done.metrics.cancelled > 0)
+  
+      at TestContext.<anonymous> (file://<project>/test/engine.test.js:80:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:969:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

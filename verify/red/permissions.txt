@@ -1,0 +1,38 @@
+# made by 100x verify mutate
+# command: node --test test/managed.test.js
+# defect: proxy-server.js:63 edit: drop operator guard
+# exit: 1
+# digest: 62cc36fd9460f721
+FAIL  permissions. a planted defect made the check fail at proxy-server.js:63: edit: drop operator guard (exit 1)
+✖ roles fail closed and completed history and audit survive restart (59.8809ms)
+✔ startup refuses weak, ambiguous or operatorless account lists (19.2383ms)
+✔ only one writer owns the database and unfinished runs become interruption events (1114.8349ms)
+✔ the emergency stop works if the report store fails (3.7795ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1270.5619
+
+✖ failing tests:
+
+test at test\managed.test.js:29:1
+✖ roles fail closed and completed history and audit survive restart (59.8809ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  200 !== 403
+  
+      at TestContext.<anonymous> (file://<project>/test/managed.test.js:39:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

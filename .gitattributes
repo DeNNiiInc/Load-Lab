@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+verify/*.tsv whitespace=-blank-at-eol
+verify/red/*.txt whitespace=-blank-at-eol

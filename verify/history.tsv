@@ -1,0 +1,94 @@
+ts	id	event	commit	hash	note	result
+2026-12-29T06:00:40Z	bounds	add	a99ad54	ffb7cde90a7db9a9	Only closed-schema configurations within the workload limits are accepted	unchecked
+2026-12-29T06:00:40Z	bounds	run	a99ad54	ffb7cde90a7db9a9	exit 0, 0.4 s	holds
+2026-12-29T06:00:42Z	bounds	mutate	a99ad54	ffb7cde90a7db9a9	killed 5, survived 3, invalid 0. 8 planted of 367 possible, seed 21. Report in verify/mutation/bounds.txt	killed 5 of 8
+2026-12-29T06:01:05Z	bounds	mutate	a99ad54	ffb7cde90a7db9a9	killed 8, survived 0, invalid 0. 8 planted of 367 possible, seed 21. Report in verify/mutation/bounds.txt	killed 8 of 8
+2026-12-29T06:08:14Z	lifetime	add	84f6a13	52de8db267fdadd3	A two second run drains outstanding work and returns a terminal report when timers advance	unchecked
+2026-12-29T06:10:37Z	bounds	run	84f6a13	a9b07ba31d67087c	exit 0, 0.4 s	holds
+2026-12-29T06:10:38Z	bounds	sync	84f6a13	a9b07ba31d67087c	Reviewed the formatted engine and its request lifecycle, elapsed time and result contract	holds
+2026-12-29T06:10:39Z	bounds	mutate	84f6a13	a9b07ba31d67087c	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/bounds.txt	killed 1 of 1
+2026-12-29T06:10:39Z	lifetime	run	84f6a13	e76e7f2d3a0b4dfd	exit 0, 2.2 s	holds
+2026-12-29T06:10:42Z	lifetime	sync	84f6a13	e76e7f2d3a0b4dfd	Reviewed the formatted engine and its request lifecycle, elapsed time and result contract	holds
+2026-12-29T06:10:46Z	lifetime	mutate	84f6a13	e76e7f2d3a0b4dfd	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/lifetime.txt	killed 1 of 1
+2026-12-29T06:10:47Z	exclusive	add	84f6a13	f6a755109629eb1d	One run owns the dispatcher even when two requests arrive together	unchecked
+2026-12-29T06:10:47Z	exclusive	run	84f6a13	f6a755109629eb1d	exit 0, 0.2 s	holds
+2026-12-29T06:10:47Z	exclusive	sync	84f6a13	f6a755109629eb1d	Reviewed the formatted engine and its request lifecycle, elapsed time and result contract	holds
+2026-12-29T06:11:03Z	exclusive	mutate	84f6a13	f6a755109629eb1d	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/exclusive.txt	killed 1 of 1
+2026-12-29T06:11:03Z	control	add	84f6a13	f6a755109629eb1d	A paused run freezes elapsed time and rejects duplicate pauses	unchecked
+2026-12-29T06:11:03Z	control	run	84f6a13	f6a755109629eb1d	exit 0, 0.4 s	holds
+2026-12-29T06:11:04Z	control	sync	84f6a13	f6a755109629eb1d	Reviewed the formatted engine and its request lifecycle, elapsed time and result contract	holds
+2026-12-29T06:11:05Z	control	mutate	84f6a13	f6a755109629eb1d	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/control.txt	killed 1 of 1
+2026-12-29T06:11:05Z	account	add	84f6a13	a9b07ba31d67087c	Every settled sample contributes once, cancelled requests are excluded from ranks	unchecked
+2026-12-29T06:11:05Z	account	run	84f6a13	a9b07ba31d67087c	exit 0, 0.4 s	holds
+2026-12-29T06:11:06Z	account	sync	84f6a13	a9b07ba31d67087c	Reviewed the formatted engine and its request lifecycle, elapsed time and result contract	holds
+2026-12-29T06:11:07Z	account	mutate	84f6a13	a9b07ba31d67087c	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/account.txt	killed 1 of 1
+2026-12-29T06:11:07Z	boundary	add	84f6a13	4eceb1016eef23fc	Only named assets are served and origin checks must pass before local dispatch	unchecked
+2026-12-29T06:11:07Z	boundary	run	84f6a13	4eceb1016eef23fc	exit 0, 0.2 s	holds
+2026-12-29T06:11:08Z	boundary	sync	84f6a13	4eceb1016eef23fc	Reviewed the formatted engine and its request lifecycle, elapsed time and result contract	holds
+2026-12-29T06:11:08Z	boundary	mutate	84f6a13	4eceb1016eef23fc	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/boundary.txt	killed 1 of 1
+2026-12-29T06:12:09Z	system	add	84f6a13	be8f9939c1762cd5	Rendered completed totals and P95 match the JSON and CSV records across local scenarios	unchecked
+2026-12-29T06:12:09Z	system	run	84f6a13	be8f9939c1762cd5	exit 0, 25.5 s	holds
+2026-12-29T06:13:07Z	waived-e2e-mjs	waive	84f6a13		Test harnesses assert the engine and dashboard contracts on isolated fixtures. Neither is runtime code.	waived
+2026-12-29T06:13:07Z	waived-soak-mjs	waive	84f6a13		Test harnesses assert the engine and dashboard contracts on isolated fixtures. Neither is runtime code.	waived
+2026-12-29T06:13:08Z	system	mutate	84f6a13	be8f9939c1762cd5	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/system.txt	killed 1 of 1
+2026-12-29T06:17:16Z	system	run	32e018d	edf1b80f916a7265	exit 0, 25.9 s	holds
+2026-12-29T06:17:42Z	system	sync	32e018d	edf1b80f916a7265	Reviewed segmented latency traces and per-budget results after a successful Chromium report comparison.	holds
+2026-12-29T06:18:20Z	system	run	32e018d	2ae2cbd549c07abf	exit 0, 30.7 s	holds
+2026-12-29T06:18:51Z	system	sync	32e018d	2ae2cbd549c07abf	Added blocked storage feedback, separate criterion results and empty latency regression cases	holds
+2026-12-29T06:19:29Z	system	mutate	32e018d	2ae2cbd549c07abf	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/system.txt	killed 1 of 1
+2026-12-29T06:19:50Z	system	run	45dbf41	50d4de635a643fd4	exit 0, 30 s	holds
+2026-12-29T06:20:20Z	system	sync	45dbf41	50d4de635a643fd4	Final browser checks of singular counts, preset fallback and chart labels	holds
+2026-12-29T07:08:21Z	permissions	add	622de4a	6d44ba4066c70c82	A viewer cannot read audit data or change run state and only final reports survive startup	unchecked
+2026-12-29T07:08:21Z	observation	add	622de4a	d3e9b6c7c4a1b21c	Import discards path and credentials and offline visits honour recorded timings	unchecked
+2026-12-29T07:08:21Z	waived-managed-mjs	waive	622de4a		Browser regression driver exercises roles and capture import and contains no runtime code.	waived
+2026-12-29T07:08:31Z	bounds	run	c1dad55	a9b07ba31d67087c	exit 0, 0.4 s	holds
+2026-12-29T07:08:32Z	lifetime	run	c1dad55	eef6b1e56a84fbcd	exit 0, 2.2 s	holds
+2026-12-29T07:08:34Z	exclusive	run	c1dad55	3e5bfbf533741bd0	exit 0, 0.2 s	holds
+2026-12-29T07:08:34Z	control	run	c1dad55	3e5bfbf533741bd0	exit 0, 0.4 s	holds
+2026-12-29T07:08:34Z	account	run	c1dad55	a9b07ba31d67087c	exit 0, 0.4 s	holds
+2026-12-29T07:08:35Z	boundary	run	c1dad55	0d14a12d4be12f0c	exit 0, 0.2 s	holds
+2026-12-29T07:08:35Z	system	run	c1dad55	b8f6a9177686b911	exit 0, 30 s	holds
+2026-12-29T07:09:05Z	permissions	run	c1dad55	6d44ba4066c70c82	exit 0, 1.4 s	holds
+2026-12-29T07:09:06Z	observation	run	c1dad55	d3e9b6c7c4a1b21c	exit 0, 0.1 s	holds
+2026-12-29T07:09:07Z	lifetime	sync	c1dad55	eef6b1e56a84fbcd	Checked managed API actor, durable archive, and authentication before dispatch against the integration suite.	holds
+2026-12-29T07:09:07Z	exclusive	sync	c1dad55	3e5bfbf533741bd0	Checked managed API actor, durable archive, and authentication before dispatch against the integration suite.	holds
+2026-12-29T07:09:07Z	control	sync	c1dad55	3e5bfbf533741bd0	Checked managed API actor, durable archive, and authentication before dispatch against the integration suite.	holds
+2026-12-29T07:09:07Z	boundary	sync	c1dad55	0d14a12d4be12f0c	Checked managed API actor, durable archive, and authentication before dispatch against the integration suite.	holds
+2026-12-29T07:09:08Z	system	sync	c1dad55	b8f6a9177686b911	Checked managed API actor, durable archive, and authentication before dispatch against the integration suite.	holds
+2026-12-29T07:09:11Z	permissions	mutate	c1dad55	6d44ba4066c70c82	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/permissions.txt	killed 1 of 1
+2026-12-29T07:09:11Z	observation	mutate	c1dad55	d3e9b6c7c4a1b21c	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/observation.txt	killed 1 of 1
+2026-12-29T07:14:46Z	boundary	run	4ecf8b2	ca9163946d35a0fe	exit 0, 0.2 s	holds
+2026-12-29T07:14:47Z	boundary	sync	4ecf8b2	ca9163946d35a0fe	Checked viewer history persistence, access checks, local sample, HAR navigation and sparse reports against the updated tests.	holds
+2026-12-29T07:14:47Z	system	run	4ecf8b2	645e455d5f7d5220	exit 1, 0.9 s	broken
+2026-12-29T07:14:48Z	permissions	run	4ecf8b2	2bc1f89059301b58	exit 0, 1.4 s	holds
+2026-12-29T07:14:50Z	permissions	sync	4ecf8b2	2bc1f89059301b58	Checked viewer history persistence, access checks, local sample, HAR navigation and sparse reports against the updated tests.	holds
+2026-12-29T07:14:50Z	observation	run	4ecf8b2	483a31715b53c37d	exit 0, 0.2 s	holds
+2026-12-29T07:14:50Z	observation	sync	4ecf8b2	483a31715b53c37d	Checked viewer history persistence, access checks, local sample, HAR navigation and sparse reports against the updated tests.	holds
+2026-12-29T07:17:13Z	system	run	4ecf8b2	645e455d5f7d5220	exit 0, 29.7 s	holds
+2026-12-29T07:17:43Z	system	sync	4ecf8b2	645e455d5f7d5220	Scoped advanced summary selector and retested viewer history and exports	holds
+2026-12-29T07:52:10Z	ownership	add	481250b	bfc724bcd255c6aa	Only current exact DNS proof verifies and revocation wins an in-flight lookup	unchecked
+2026-12-29T07:52:10Z	ownership	run	481250b	bfc724bcd255c6aa	exit 0, 0.1 s	holds
+2026-12-29T07:52:12Z	ownership	mutate	481250b	bfc724bcd255c6aa	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ownership.txt	killed 1 of 1
+2026-12-29T07:57:00Z	tenancy	add	52534b8	e7cb1e0d0fc63a32	Validate signed corporate identity, isolate and authenticate stored audit, supervise restart without resuming	unchecked
+2026-12-29T07:57:00Z	waived-registry-mjs	waive	52534b8		Only exercises the UI with a loopback test DNS zone and generated corporate credentials	waived
+2026-12-29T07:57:00Z	tenancy	run	52534b8	e7cb1e0d0fc63a32	exit 0, 1.1 s	holds
+2026-12-29T07:57:35Z	tenancy	mutate	52534b8	e7cb1e0d0fc63a32	killed 3 (1 by a timeout), survived 0, invalid 0. 3 planted. Report in verify/mutation/tenancy.txt	killed 3 of 3
+2026-12-29T07:58:18Z	tenancy	mutate	52534b8	e7cb1e0d0fc63a32	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/tenancy.txt	killed 3 of 3
+2026-12-29T07:58:19Z	ownership	run	52534b8	322cae18d1e2863b	exit 0, 0.2 s	holds
+2026-12-29T07:58:19Z	ownership	sync	52534b8	322cae18d1e2863b	Checked domain state, signed tenant identity, restart, storage integrity and the restricted route list	holds
+2026-12-29T07:58:19Z	permissions	run	52534b8	05eae3d33cf946aa	exit 0, 1.5 s	holds
+2026-12-29T07:58:21Z	permissions	sync	52534b8	05eae3d33cf946aa	Checked domain state, signed tenant identity, restart, storage integrity and the restricted route list	holds
+2026-12-29T07:58:21Z	boundary	run	52534b8	7a89bfd3c83025cf	exit 0, 0.2 s	holds
+2026-12-29T07:58:21Z	boundary	sync	52534b8	7a89bfd3c83025cf	Checked domain state, signed tenant identity, restart, storage integrity and the restricted route list	holds
+2026-12-29T07:58:22Z	tenancy	run	52534b8	e7cb1e0d0fc63a32	exit 0, 1.1 s	holds
+2026-12-29T07:58:23Z	tenancy	sync	52534b8	e7cb1e0d0fc63a32	Checked domain state, signed tenant identity, restart, storage integrity and the restricted route list	holds
+2026-12-29T07:59:08Z	system	run	a196957	32f41e1c100c6acb	exit 0, 30 s	holds
+2026-12-29T07:59:38Z	system	sync	a196957	32f41e1c100c6acb	Verified DNS panel alongside dashboard exports and controls	holds
+2026-12-29T08:02:24Z	ownership	run	f140e92	4ae1780dd31cd850	exit 0, 0.2 s	holds
+2026-12-29T08:02:24Z	ownership	sync	f140e92	4ae1780dd31cd850	Added report integrity coverage, archived inactive domains in transaction, and checked fresh challenge messaging.	holds
+2026-12-29T08:02:25Z	tenancy	run	f140e92	895ba21301db9632	exit 0, 1.1 s	holds
+2026-12-29T08:02:26Z	tenancy	sync	f140e92	895ba21301db9632	Added report integrity coverage, archived inactive domains in transaction, and checked fresh challenge messaging.	holds
+2026-12-29T08:02:26Z	permissions	run	f140e92	83116e5300f9e40c	exit 0, 1.4 s	holds
+2026-12-29T08:02:28Z	permissions	sync	f140e92	83116e5300f9e40c	Added report integrity coverage, archived inactive domains in transaction, and checked fresh challenge messaging.	holds
+2026-12-29T08:02:28Z	system	run	f140e92	152f626b5d700c05	exit 0, 30 s	holds
+2026-12-29T08:02:58Z	system	sync	f140e92	152f626b5d700c05	Added report integrity coverage, archived inactive domains in transaction, and checked fresh challenge messaging.	holds
