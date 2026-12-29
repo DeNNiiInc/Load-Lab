@@ -19,12 +19,15 @@ public sealed partial class LoadLabServer : IAsyncDisposable
     private readonly WorkloadEngine _engine;
     private readonly LoadLabStore _store;
     private readonly ObservabilityService _obs;
+    private readonly SocketsHttpHandler _probeHandler;
+    private readonly HttpClient _probeClient;
     private bool _closing;
 
     public string Origin { get; }
     public int Port { get; }
     public string? AccountsFilePath { get; }
     public string? LocalOperatorKey { get; }
+    public bool OpenAccess { get; }
     public LoadLabStore Store => _store;
     public WorkloadEngine Engine => _engine;
 
@@ -76,19 +79,25 @@ public sealed partial class LoadLabServer : IAsyncDisposable
         WorkloadEngine engine,
         LoadLabStore store,
         ObservabilityService obs,
+        SocketsHttpHandler probeHandler,
+        HttpClient probeClient,
         string origin,
         int port,
         string? accountsFilePath,
-        string? localOperatorKey)
+        string? localOperatorKey,
+        bool openAccess)
     {
         _app = app;
         _engine = engine;
         _store = store;
         _obs = obs;
+        _probeHandler = probeHandler;
+        _probeClient = probeClient;
         Origin = origin;
         Port = port;
         AccountsFilePath = accountsFilePath;
         LocalOperatorKey = localOperatorKey;
+        OpenAccess = openAccess;
     }
 
     public static async Task<LoadLabServer> StartAsync(
@@ -98,6 +107,7 @@ public sealed partial class LoadLabServer : IAsyncDisposable
         AuthService? customAuth = null,
         string dbPath = "",
         int reportRetention = 20,
+        bool openAccess = false,
         Action<string>? logStream = null)
     {
         string? accountsFile = null;
@@ -148,8 +158,20 @@ public sealed partial class LoadLabServer : IAsyncDisposable
         var app = builder.Build();
         string origin = "";
         long denied = 0;
+        int analyzingUrl = 0;
         var idempotency = new Dictionary<string, string>();
         var idemLock = new object();
+        var isOpenLocal = openAccess && !auth.IsCorporate;
+        var urlProbeHandler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.FromSeconds(15),
+            AutomaticDecompression = DecompressionMethods.All
+        };
+        var urlProbeClient = new HttpClient(urlProbeHandler, disposeHandler: false)
+        {
+            Timeout = TimeSpan.FromSeconds(15)
+        };
         LoadLabServer? holder = null;
 
         static async Task WriteJson(HttpContext ctx, int status, object payload)
@@ -258,7 +280,9 @@ public sealed partial class LoadLabServer : IAsyncDisposable
                 }
 
                 var authHeader = ctx.Request.Headers.Authorization.ToString();
-                identity = auth.Identify(authHeader, store);
+                identity = string.IsNullOrWhiteSpace(authHeader) && isOpenLocal
+                    ? new Identity("local-operator", "org_admin", auth.DefaultOrgId, null, null, null, "local")
+                    : auth.Identify(authHeader, store);
                 if (identity is null)
                 {
                     Interlocked.Increment(ref denied);
@@ -296,7 +320,7 @@ public sealed partial class LoadLabServer : IAsyncDisposable
                 {
                     if (path == "/api/status")
                     {
-                        await WriteJson(ctx, 200, new { run = engine.Snapshot(), appPort, identity, storage = store.IsHealthy, version = LoadLabVersion.Current, oidcEnabled = false });
+                        await WriteJson(ctx, 200, new { run = engine.Snapshot(), appPort, identity, storage = store.IsHealthy, version = LoadLabVersion.Current, oidcEnabled = false, openAccess = isOpenLocal, domainVerificationEnabled = false });
                     }
                     else if (path == "/api/domains")
                     {
@@ -480,6 +504,138 @@ public sealed partial class LoadLabServer : IAsyncDisposable
                         _ = await ReadBodyAsync(ctx, 2048);
                         await engine.ControlAsync(runM.Groups[1].Value, runM.Groups[2].Value, identity.Name);
                         await WriteJson(ctx, 200, engine.Snapshot()!);
+                    }
+                }
+                else if (method == "POST" && path == "/api/analyze-url")
+                {
+                    if (!Tenancy.CanRunTests(identity.Role)) { store.Record(identity.Name, "denied"); await WriteJson(ctx, 403, new { error = "Operator access required." }); }
+                    else
+                    {
+                        var el = await ReadBodyAsync(ctx, 4096);
+                        var rawUrl = el.ValueKind == JsonValueKind.Object && el.TryGetProperty("url", out var uEl) && uEl.ValueKind == JsonValueKind.String
+                            ? uEl.GetString()?.Trim() ?? ""
+                            : "";
+                        if (string.IsNullOrEmpty(rawUrl) || rawUrl.Length > 2048)
+                            throw new ArgumentException("Enter a valid http:// or https:// URL.");
+                        if (!rawUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !rawUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (rawUrl.Contains("://", StringComparison.Ordinal))
+                                throw new ArgumentException("Only http:// and https:// URLs are supported.");
+                            rawUrl = "https://" + rawUrl;
+                        }
+                        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var targetUri)
+                            || targetUri.Scheme is not ("http" or "https")
+                            || !string.IsNullOrEmpty(targetUri.UserInfo)
+                            || string.IsNullOrEmpty(targetUri.Host)
+                            || targetUri.Host.Length > 255)
+                            throw new ArgumentException("Enter a valid http:// or https:// URL without credentials.");
+
+                        if (Interlocked.CompareExchange(ref analyzingUrl, 1, 0) != 0)
+                            throw new HttpErrorException(409, "Another URL analysis is already in progress.");
+
+                        try
+                        {
+                            var currentUri = targetUri;
+                            var redirects = 0;
+                            var startTs = Stopwatch.GetTimestamp();
+                            HttpResponseMessage? resp = null;
+                            try
+                            {
+                                while (true)
+                                {
+                                    using var reqMsg = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                                    reqMsg.Headers.TryAddWithoutValidation("User-Agent", $"LoadLab-SingleVisit/{LoadLabVersion.Current}");
+                                    reqMsg.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+                                    var next = await urlProbeClient.SendAsync(reqMsg, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
+                                    var statusNum = (int)next.StatusCode;
+                                    if (statusNum is >= 300 and < 400 && next.Headers.Location is not null)
+                                    {
+                                        if (redirects >= 5)
+                                        {
+                                            next.Dispose();
+                                            throw new HttpErrorException(502, "Target exceeded maximum redirect limit (5).");
+                                        }
+                                        var nextUri = next.Headers.Location.IsAbsoluteUri
+                                            ? next.Headers.Location
+                                            : new Uri(currentUri, next.Headers.Location);
+                                        next.Dispose();
+                                        if (nextUri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(nextUri.UserInfo))
+                                            throw new HttpErrorException(502, "Redirect target used an unsupported URL scheme.");
+                                        currentUri = nextUri;
+                                        redirects++;
+                                        continue;
+                                    }
+                                    resp = next;
+                                    break;
+                                }
+
+                                var ttfbMs = Math.Max(1, (int)Math.Round(Stopwatch.GetElapsedTime(startTs).TotalMilliseconds));
+                                const int maxBytes = 5 * 1024 * 1024;
+                                long totalBytes = 0;
+                                bool truncated = false;
+                                using (var stream = await resp.Content.ReadAsStreamAsync(ctx.RequestAborted))
+                                {
+                                    var buf = new byte[16384];
+                                    while (true)
+                                    {
+                                        var n = await stream.ReadAsync(buf, ctx.RequestAborted);
+                                        if (n == 0) break;
+                                        totalBytes += n;
+                                        if (totalBytes >= maxBytes)
+                                        {
+                                            totalBytes = maxBytes;
+                                            truncated = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                var loadMs = Math.Max(ttfbMs, (int)Math.Round(Stopwatch.GetElapsedTime(startTs).TotalMilliseconds));
+                                var contentType = resp.Content.Headers.ContentType?.MediaType ?? "";
+                                var serverHdr = resp.Headers.TryGetValues("Server", out var sv) ? string.Join(", ", sv) : "";
+                                var cacheHdr = resp.Headers.CacheControl?.ToString() ?? "";
+                                var encHdr = resp.Content.Headers.ContentEncoding.Count > 0 ? string.Join(", ", resp.Content.Headers.ContentEncoding) : "";
+                                var statusCode = (int)resp.StatusCode;
+                                var originOnly = currentUri.GetLeftPart(UriPartial.Authority);
+                                var finalUrl = originOnly + currentUri.AbsolutePath;
+                                store.Record(identity.Name, "analyze_url");
+                                await WriteJson(ctx, 200, new
+                                {
+                                    origin = originOnly,
+                                    finalUrl,
+                                    observed = DateTime.UtcNow.ToString("O"),
+                                    status = statusCode,
+                                    ttfbMs,
+                                    domMs = loadMs,
+                                    loadMs,
+                                    bytes = totalBytes,
+                                    contentType,
+                                    server = serverHdr,
+                                    cacheControl = cacheHdr,
+                                    contentEncoding = encHdr,
+                                    redirects,
+                                    truncated,
+                                    provenance = "single_visit_probe",
+                                    resources = new[] { new { ms = loadMs, bytes = (long?)totalBytes } }
+                                });
+                            }
+                            catch (HttpErrorException) { throw; }
+                            catch (TaskCanceledException)
+                            {
+                                throw new HttpErrorException(502, "Request timed out after 15 seconds.");
+                            }
+                            catch (Exception ex)
+                            {
+                                throw new HttpErrorException(502, $"Could not fetch URL: {ex.Message}");
+                            }
+                            finally
+                            {
+                                resp?.Dispose();
+                            }
+                        }
+                        finally
+                        {
+                            Volatile.Write(ref analyzingUrl, 0);
+                        }
                     }
                 }
                 else if (method == "POST" && path == "/api/domains")
@@ -668,7 +824,7 @@ public sealed partial class LoadLabServer : IAsyncDisposable
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         var actualPort = new Uri(address).Port;
         origin = $"http://127.0.0.1:{actualPort}";
-        holder = new LoadLabServer(app, engine, store, obs, origin, actualPort, accountsFile, generatedKey);
+        holder = new LoadLabServer(app, engine, store, obs, urlProbeHandler, urlProbeClient, origin, actualPort, accountsFile, generatedKey, isOpenLocal);
         obs.Log("info", "server_ready", new() { ["origin"] = origin, ["schemaVersion"] = store.SchemaVersion() });
         return holder;
     }
@@ -680,6 +836,8 @@ public sealed partial class LoadLabServer : IAsyncDisposable
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         try { await _app.StopAsync(cts.Token); } catch (OperationCanceledException) { }
         await _app.DisposeAsync();
+        _probeClient.Dispose();
+        _probeHandler.Dispose();
         _store.Dispose();
     }
 }

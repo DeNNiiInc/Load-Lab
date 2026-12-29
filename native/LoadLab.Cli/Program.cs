@@ -48,13 +48,18 @@ for (var i = 0; i < args.Length; i++)
     }
 }
 
+bool openAccess = Environment.GetEnvironmentVariable("LAB_REQUIRE_AUTH") != "1"
+    && Environment.GetEnvironmentVariable("LAB_POLICY") is null
+    && Environment.GetEnvironmentVariable("LAB_SEAL_KEY") is null;
+
 await using var server = await LoadLabServer.StartAsync(
     port: port,
     dataDir: dataDir,
     appPort: appPort,
+    openAccess: openAccess,
     logStream: line => Console.WriteLine(line));
 
-if (server.AccountsFilePath is not null)
+if (!server.OpenAccess && server.AccountsFilePath is not null)
     Console.WriteLine($"Access keys are in {server.AccountsFilePath}");
 Console.WriteLine($"Load Lab (Native .NET {Environment.Version.Major}) is ready at {server.Origin}");
 

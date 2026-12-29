@@ -61,7 +61,9 @@ let run = null,
   localPort = null,
   cachedReports = [],
   cachedPromText = '',
-  activeOrg = null;
+  activeOrg = null,
+  openAccess = false,
+  domainVerificationEnabled = false;
 let preview = defaults;
 
 const paths = {
@@ -480,19 +482,20 @@ for (const id of ['overview', 'requests', 'distribution']) {
   };
 }
 
-async function api(path, body, { method, raw = false } = {}) {
+async function api(path, body, { method, raw = false, timeoutMs = 5000 } = {}) {
   const verb = method || (body ? 'POST' : 'GET');
-  const headers = { authorization: 'Bearer ' + token };
+  const headers = {};
+  if (token) headers.authorization = 'Bearer ' + token;
   if (verb !== 'GET') headers['X-Load-Lab'] = 'dashboard';
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch('/api/' + path, {
     method: verb,
     headers,
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeoutMs),
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   if (res.status === 401) {
-    signOut('Access key rejected. Check your credential or request a fresh token.');
+    if (!openAccess) signOut('Access key rejected. Check your credential or request a fresh token.');
     throw Error('Unauthorized.');
   }
   if (raw) {
@@ -530,14 +533,20 @@ function navigate(name) {
 async function poll() {
   const ticket = revision;
   try {
-    if (busy || !token) return;
+    if (busy || (!token && !openAccess)) return;
     const data = await api('status');
     if (ticket !== revision) return;
     if (!online) message();
     identity = data.identity;
+    openAccess = data.openAccess === true;
+    domainVerificationEnabled = data.domainVerificationEnabled === true;
+    $('domains').hidden = !domainVerificationEnabled;
     $('gate').hidden = true;
     document.querySelector('header').hidden = document.querySelector('main').hidden = false;
-    text('account', isOperator() ? 'Operator' : identity.role[0].toUpperCase() + identity.role.slice(1));
+    text(
+      'account',
+      openAccess ? 'Local' : isOperator() ? 'Operator' : identity.role[0].toUpperCase() + identity.role.slice(1),
+    );
     if (!data.storage)
       message('Report storage is unavailable. Stop the run and export any current report.');
     online = true;
@@ -555,7 +564,7 @@ async function poll() {
     } else controls();
   } catch {
     if (ticket !== revision) return;
-    if (!token) return;
+    if (!token && !openAccess) return;
     text('authError', 'Connection failed. Retrying…');
     online = false;
     text('engine', 'Offline');
@@ -563,7 +572,7 @@ async function poll() {
     message('Engine disconnected. Displayed results may be stale. Reconnecting…');
     controls();
   } finally {
-    if (token) timer = setTimeout(poll, live(run) ? 400 : 1800);
+    if (token || openAccess) timer = setTimeout(poll, live(run) ? 400 : 1800);
   }
 }
 
@@ -1291,13 +1300,15 @@ $('account').onclick = () => {
         message(err.message);
       }
     });
-  choice('Domain verification', openRegistry);
-  choice('Sign out', async () => {
-    try {
-      if (identity?.sessionId) await api('auth/logout', {});
-    } catch {}
-    signOut();
-  });
+  if (domainVerificationEnabled) choice('Domain verification', openRegistry);
+  if (!openAccess) {
+    choice('Sign out', async () => {
+      try {
+        if (identity?.sessionId) await api('auth/logout', {});
+      } catch {}
+      signOut();
+    });
+  }
 };
 
 // ---------------- Site Analysis & Resource Waterfall ----------------
@@ -1443,11 +1454,13 @@ async function importCapture(file, sample = false) {
     const raw = sample ? await api('example') : JSON.parse(await file.text());
     if (version !== fileVersion) return;
     site = readObservation(raw);
-    api('domains')
-      .then((records) => {
-        if (version === fileVersion) matchEvidence(records);
-      })
-      .catch(() => {});
+    if (domainVerificationEnabled) {
+      api('domains')
+        .then((records) => {
+          if (version === fileVersion) matchEvidence(records);
+        })
+        .catch(() => {});
+    }
     text('siteOrigin', new URL(site.origin).host);
     text('observationKind', site.synthetic ? 'Synthetic sample' : 'Measured · single page visit');
     const source = site.synthetic ? 'Illustrative timings' : new Date(site.observed).toLocaleString();
@@ -1498,9 +1511,92 @@ $('downloadSite').onclick = () => {
       'site-analysis.json',
     );
 };
+$('urlAnalyzeForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const url = $('siteUrl').value.trim();
+  if (!url) return;
+  const btn = $('analyzeUrlBtn');
+  btn.disabled = true;
+  btn.textContent = 'Analyzing URL…';
+  text('urlError', '');
+  text('fileError', '');
+  setEvidence(null);
+  $('waterfallPanel').hidden = true;
+  try {
+    const result = await api('analyze-url', { url }, { timeoutMs: 20000 });
+    const hostLabel = new URL(result.finalUrl || result.origin).host;
+    text('siteOrigin', hostLabel);
+    text('observationKind', 'Measured · single-visit URL probe');
+    const extras = [
+      result.server ? 'Server ' + result.server : '',
+      result.cacheControl ? 'Cache ' + result.cacheControl : '',
+      result.contentEncoding ? 'Encoding ' + result.contentEncoding : '',
+      result.truncated ? 'Body truncated at 5 MiB' : '',
+    ].filter(Boolean);
+    text(
+      'when',
+      new Date(result.observed).toLocaleString() +
+        ' · HTTP ' +
+        result.status +
+        (extras.length ? ' · ' + extras.join(' · ') : ''),
+    );
+    $('observedStats').replaceChildren();
+    for (const [label, value] of [
+      ['First byte', latency(result.ttfbMs)],
+      ['Total load', latency(result.loadMs)],
+      ['HTTP status', String(result.status)],
+      ['Response size', amount(result.bytes)],
+      ['Redirects', String(result.redirects ?? 0)],
+      ['Content type', result.contentType || '—'],
+    ]) {
+      const node = element('div', label);
+      node.append(element('strong', value));
+      $('observedStats').append(node);
+    }
+    if (result.status === 200) {
+      site = readObservation(result);
+      refreshEstimate();
+      $('downloadSite').disabled = false;
+    } else {
+      site = null;
+      refreshEstimate();
+      $('downloadSite').disabled = true;
+      text(
+        'urlError',
+        'Probe completed with HTTP ' +
+          result.status +
+          '. Offline capacity modeling requires an HTTP 200 response.',
+      );
+    }
+    if (innerWidth <= 780) $('siteOrigin').closest('.plot').scrollIntoView({ block: 'start' });
+  } catch (err) {
+    text('urlError', err.message || 'Could not analyze URL.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Analyze URL';
+  }
+};
+
 fill(defaults);
 render(null);
-if (token) poll();
+async function boot() {
+  if (token) {
+    poll();
+    return;
+  }
+  try {
+    const res = await fetch('/api/status', { signal: AbortSignal.timeout(5000) });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.openAccess) {
+        openAccess = true;
+        poll();
+        return;
+      }
+    }
+  } catch {}
+}
+boot();
 
 // ---------------- Domain Registry (v2.2.0 preserved intact) ----------------
 let evidence = null;

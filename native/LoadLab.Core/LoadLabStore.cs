@@ -50,11 +50,11 @@ public sealed class LoadLabStore : IDisposable
 
         try
         {
-            Exec("PRAGMA busy_timeout = 1000;");
+            Exec("PRAGMA busy_timeout = 10000;");
             if (dbPath != ":memory:")
             {
-                Exec("PRAGMA locking_mode = EXCLUSIVE;");
-                Exec("PRAGMA synchronous = FULL;");
+                Exec("PRAGMA journal_mode = WAL;");
+                Exec("PRAGMA synchronous = NORMAL;");
             }
 
             ApplyMigrations();
@@ -147,7 +147,12 @@ public sealed class LoadLabStore : IDisposable
         {
             if (applied.Contains(ver)) continue;
             using var tx = _conn.BeginTransaction();
-            Exec(sql);
+            using (var migCmd = _conn.CreateCommand())
+            {
+                migCmd.Transaction = tx;
+                migCmd.CommandText = sql;
+                migCmd.ExecuteNonQuery();
+            }
             using var ins = _conn.CreateCommand();
             ins.Transaction = tx;
             ins.CommandText = "INSERT INTO schema_migrations(version,name,appliedAt) VALUES ($v,$n,$a)";
@@ -301,37 +306,50 @@ public sealed class LoadLabStore : IDisposable
         lock (_lock)
         {
             if (_failed) throw new InvalidOperationException("Report storage unavailable. Restart required.");
-            using var tx = _conn.BeginTransaction();
-            try
+            const int maxAttempts = 5;
+            for (var attempt = 1; ; attempt++)
             {
-                var result = action(tx);
-                using (var trim = _conn.CreateCommand())
+                SqliteTransaction? tx = null;
+                try
                 {
-                    trim.Transaction = tx;
-                    trim.CommandText = "DELETE FROM audit WHERE id <= (SELECT max(id)-$max FROM audit)";
-                    trim.Parameters.AddWithValue("$max", _auditRetention);
-                    trim.ExecuteNonQuery();
+                    tx = _conn.BeginTransaction();
+                    var result = action(tx);
+                    using (var trim = _conn.CreateCommand())
+                    {
+                        trim.Transaction = tx;
+                        trim.CommandText = "DELETE FROM audit WHERE id <= (SELECT max(id)-$max FROM audit)";
+                        trim.Parameters.AddWithValue("$max", _auditRetention);
+                        trim.ExecuteNonQuery();
+                    }
+                    if (_auth?.IsCorporate == true)
+                    {
+                        using var seal = _conn.CreateCommand();
+                        seal.Transaction = tx;
+                        seal.CommandText = "UPDATE workspace SET mac=$m WHERE slot=1";
+                        seal.Parameters.AddWithValue("$m", _auth.Seal(ComputeCanonicalState(tx)));
+                        seal.ExecuteNonQuery();
+                    }
+                    tx.Commit();
+                    tx.Dispose();
+                    EmitAudit();
+                    return result;
                 }
-                if (_auth?.IsCorporate == true)
+                catch (HttpErrorException) { try { tx?.Rollback(); } catch { } tx?.Dispose(); throw; }
+                catch (ArgumentException) { try { tx?.Rollback(); } catch { } tx?.Dispose(); throw; }
+                catch (SqliteException ex) when (ex.SqliteErrorCode == 19) { try { tx?.Rollback(); } catch { } tx?.Dispose(); throw new HttpErrorException(409, "Resource already exists or violates constraints."); }
+                catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6 && attempt < maxAttempts)
                 {
-                    using var seal = _conn.CreateCommand();
-                    seal.Transaction = tx;
-                    seal.CommandText = "UPDATE workspace SET mac=$m WHERE slot=1";
-                    seal.Parameters.AddWithValue("$m", _auth.Seal(ComputeCanonicalState(tx)));
-                    seal.ExecuteNonQuery();
+                    try { tx?.Rollback(); } catch { }
+                    tx?.Dispose();
+                    Thread.Sleep(50 * attempt);
                 }
-                tx.Commit();
-                EmitAudit();
-                return result;
-            }
-            catch (HttpErrorException) { tx.Rollback(); throw; }
-            catch (ArgumentException) { tx.Rollback(); throw; }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == 19) { tx.Rollback(); throw new HttpErrorException(409, "Resource already exists or violates constraints."); }
-            catch (Exception ex)
-            {
-                try { tx.Rollback(); } catch { }
-                _failed = true;
-                throw new InvalidOperationException("Report storage unavailable. Check the data directory before restarting.", ex);
+                catch (Exception ex)
+                {
+                    try { tx?.Rollback(); } catch { }
+                    tx?.Dispose();
+                    _failed = true;
+                    throw new InvalidOperationException("Report storage unavailable. Check the data directory before restarting.", ex);
+                }
             }
         }
     }
@@ -1142,5 +1160,10 @@ public sealed class LoadLabStore : IDisposable
         InsertAudit(tx, actor, "membership.removed " + target, id);
     });
 
-    public void Dispose() => _conn.Dispose();
+    public void Dispose()
+    {
+        try { _conn.Close(); } catch { }
+        _conn.Dispose();
+        SqliteConnection.ClearPool(_conn);
+    }
 }

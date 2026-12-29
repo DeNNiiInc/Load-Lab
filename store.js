@@ -53,7 +53,7 @@ export function serviceConfig(directory) {
     db: resolve(path, 'reports.sqlite'),
     users,
     mirror: auditLogFile ? createAuditSink(null, auditLogFile) : undefined,
-    options: { reportRetention },
+    options: { reportRetention, exclusive: process.env.LAB_EXCLUSIVE_DB === '1' },
   };
 }
 
@@ -105,17 +105,26 @@ export function openStore(path, access, mirror, options = {}) {
     : 10000;
   const defaultOrgId = access?.orgId || access?.tenant || DEFAULT_ORG_ID;
 
+  const exclusive = options.exclusive !== false;
   const db = new DatabaseSync(path);
   let failed = false;
   let upgradedFromV1 = false;
   try {
-    db.exec(`
-      PRAGMA busy_timeout = 1000;
-      PRAGMA locking_mode = EXCLUSIVE;
-      BEGIN EXCLUSIVE;
-      COMMIT;
-      PRAGMA synchronous = FULL;
-    `);
+    if (exclusive) {
+      db.exec(`
+        PRAGMA busy_timeout = 1000;
+        PRAGMA locking_mode = EXCLUSIVE;
+        BEGIN EXCLUSIVE;
+        COMMIT;
+        PRAGMA synchronous = FULL;
+      `);
+    } else {
+      db.exec(`
+        PRAGMA busy_timeout = 10000;
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+      `);
+    }
     const applied = applyMigrations(db);
     upgradedFromV1 = applied.includes(2);
   } catch (err) {
