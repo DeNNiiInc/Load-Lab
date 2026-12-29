@@ -4,17 +4,17 @@
 
 | Item | Details |
 | --- | --- |
-| GitHub repository | [DeNNiiInc/Website-Stress-Test](https://github.com/DeNNiiInc/Website-Stress-Test) |
+| GitHub repository | [DeNNiiInc/Load-Lab](https://github.com/DeNNiiInc/Load-Lab) |
 | Repository owner | DeNNiiInc |
 | Company | Beyond Cloud Technology |
 | Current application name | Load Lab |
 | Version at handover | 2.2.0 |
 | Integration branch | `main` |
 | Development branch for this release | `100x/domain-verification` |
-| Release implementation | [Load Lab 2.2](https://github.com/DeNNiiInc/Website-Stress-Test/commit/e25b7c86bc13a803a360cbf6e6fbf77eb54a593c) |
-| Verification | [GitHub Actions](https://github.com/DeNNiiInc/Website-Stress-Test/actions) |
+| Release implementation | [Load Lab 2.2](https://github.com/DeNNiiInc/Load-Lab/commit/e25b7c86bc13a803a360cbf6e6fbf77eb54a593c) |
+| Verification | [GitHub Actions](https://github.com/DeNNiiInc/Load-Lab/actions) |
 
-**Start here.** Read this document, [README.md](README.md), [OPERATIONS.md](OPERATIONS.md) and the actual source. Check the working tree, current branch, latest commit and [current CI runs](https://github.com/DeNNiiInc/Website-Stress-Test/actions). Start new work from the latest `main`. Preserve unrelated local changes.
+**Start here.** Read this document, [README.md](README.md), [OPERATIONS.md](OPERATIONS.md) and the actual source. Check the working tree, current branch, latest commit and [current CI runs](https://github.com/DeNNiiInc/Load-Lab/actions). Start new work from the latest `main`. Preserve unrelated local changes.
 
 The handover describes the state of version 2.2.0. The requirements and suggested work below are a backlog. Confirm status against the checkout before deciding what remains. Section 15 records historical results. Section 16 describes the offline sample.
 
@@ -477,8 +477,8 @@ Use the existing project commands as the starting point. For an existing checkou
 ### Clone the repository
 
 ```bash
-git clone https://github.com/DeNNiiInc/Website-Stress-Test.git
-cd Website-Stress-Test
+git clone https://github.com/DeNNiiInc/Load-Lab.git
+cd Load-Lab
 git switch main
 git pull --ff-only
 git status --short --branch
@@ -732,7 +732,7 @@ At completion, provide a comprehensive handover report containing:
 
 ## Additional handover files
 
-The repository contains the [full published source](https://github.com/DeNNiiInc/Website-Stress-Test), [operating guide](OPERATIONS.md), [test suite](test/), [verification ledger](verify/ledger.tsv), [regression evidence](verify/), [screenshots](screenshots/) and [example.com sample](examples/example.com-observation.json). The [CI workflow](.github/workflows/checks.yml) includes separate Node 24 and Node 26 jobs.
+The repository contains the [full published source](https://github.com/DeNNiiInc/Load-Lab), [operating guide](OPERATIONS.md), [test suite](test/), [verification ledger](verify/ledger.tsv), [regression evidence](verify/), [screenshots](screenshots/) and [example.com sample](examples/example.com-observation.json). The [CI workflow](.github/workflows/checks.yml) includes separate Node 24 and Node 26 jobs.
 
 The owner also received these local files with the prior release. They are optional handover material and are not required to start from GitHub.
 

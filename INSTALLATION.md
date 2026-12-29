@@ -9,8 +9,8 @@
 ## Clean Installation
 
 ```bash
-git clone https://github.com/DeNNiiInc/Website-Stress-Test.git
-cd Website-Stress-Test
+git clone https://github.com/DeNNiiInc/Load-Lab.git
+cd Load-Lab
 npm ci
 ```
 
