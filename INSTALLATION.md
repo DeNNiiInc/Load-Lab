@@ -38,3 +38,23 @@ npm start
 ```bash
 npm run start:managed
 ```
+
+
+## Native .NET 11 Standalone Release Build
+
+Requires **.NET SDK 11.0+**. No Node.js runtime is needed to run the published executables.
+
+```powershell
+# Run native unit & integration tests
+dotnet test native/LoadLab.Tests/LoadLab.Tests.csproj -c Release
+
+# Publish standalone single-file Windows desktop app (WebView2)
+dotnet publish native/LoadLab.Desktop/LoadLab.Desktop.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/desktop-win-x64
+
+# Publish standalone single-file Windows server CLI
+dotnet publish native/LoadLab.Cli/LoadLab.Cli.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/server-win-x64
+```

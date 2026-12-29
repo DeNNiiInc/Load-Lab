@@ -27,3 +27,11 @@
 ## 2026-12-29 — Repository Renamed
 - GitHub repository renamed from `DeNNiiInc/Website-Stress-Test` to `DeNNiiInc/Load-Lab`.
 - Updated local `origin` remote and repository URLs in `INSTALLATION.md` and `CLAUDE.md`.
+
+## 2026-12-29 — Native .NET 11 Standalone Single-File Release
+- Added `native/LoadLab.sln` (`LoadLab.Core`, `LoadLab.Cli`, `LoadLab.Desktop`, `LoadLab.Tests`) targeting `.NET 11` (`net11.0` / `net11.0-windows`), embedding the single-source-of-truth web dashboard assets.
+- Verified `dotnet test native/LoadLab.Tests/LoadLab.Tests.csproj -c Release`: **8/8 passed**.
+- Published and smoke-tested isolated standalone single-file binaries:
+  - `LoadLab-win-x64.exe` (`65.67 MB`, WebView2 desktop + browser fallback + `--headless`)
+  - `LoadLab-Server-win-x64.exe` (`52.15 MB`, standalone loopback server CLI)
+- Added `.github/workflows/native-release.yml` (Ubuntu + Windows .NET 11 tests, packaging, smoke tests, and artifact uploads).

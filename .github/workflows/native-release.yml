@@ -1,0 +1,123 @@
+name: Native .NET 11 build & release
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'chore/**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Restore & test .NET 11 native core
+        run: dotnet test native/LoadLab.Tests/LoadLab.Tests.csproj -c Release
+
+  package-windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Publish standalone single-file Windows desktop & server
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          dotnet publish native/LoadLab.Desktop/LoadLab.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/desktop-win-x64
+          dotnet publish native/LoadLab.Cli/LoadLab.Cli.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/server-win-x64
+          Copy-Item dist/desktop-win-x64/LoadLab.exe dist/release/LoadLab-win-x64.exe
+          Copy-Item dist/server-win-x64/LoadLab-Server.exe dist/release/LoadLab-Server-win-x64.exe
+      - name: Smoke-test standalone executables
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:TEMP ("loadlab-smoke-" + [Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $data = Join-Path $tmp "data"
+          Copy-Item dist/release/LoadLab-Server-win-x64.exe (Join-Path $tmp "LoadLab-Server-win-x64.exe")
+          $ver = & (Join-Path $tmp "LoadLab-Server-win-x64.exe") --version
+          Write-Host $ver
+          $proc = Start-Process -FilePath (Join-Path $tmp "LoadLab-Server-win-x64.exe") -ArgumentList "--port","34111","--data-dir",$data -PassThru -WindowStyle Hidden
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $r = Invoke-RestMethod "http://127.0.0.1:34111/health" -TimeoutSec 2
+                if ($r.status -eq "ok") { $ok = $true; break }
+              } catch { Start-Sleep -Milliseconds 300 }
+            }
+            if (-not $ok) { throw "Standalone server failed /health smoke test." }
+            $ready = Invoke-RestMethod "http://127.0.0.1:34111/ready" -TimeoutSec 2
+            if ($ready.status -ne "ready") { throw "Standalone server failed /ready smoke test." }
+          } finally {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 300
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loadlab-win-x64
+          path: dist/release/*
+
+  package-linux:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Publish standalone single-file Linux server
+        run: |
+          mkdir -p dist/release
+          dotnet publish native/LoadLab.Cli/LoadLab.Cli.csproj -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/server-linux-x64
+          cp dist/server-linux-x64/LoadLab-Server dist/release/load-lab-linux-x64
+          chmod +x dist/release/load-lab-linux-x64
+      - name: Smoke-test standalone Linux executable
+        run: |
+          ./dist/release/load-lab-linux-x64 --version
+          TMP=$(mktemp -d)
+          cp dist/release/load-lab-linux-x64 "$TMP/load-lab-linux-x64"
+          "$TMP/load-lab-linux-x64" --port 34112 --data-dir "$TMP/data" &
+          PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:34112/health | grep -q '"status":"ok"'; then break; fi
+            sleep 0.3
+          done
+          curl -sf http://127.0.0.1:34112/health | grep -q '"status":"ok"'
+          curl -sf http://127.0.0.1:34112/ready | grep -q '"status":"ready"'
+          kill "$PID" || true
+          wait "$PID" || true
+          rm -rf "$TMP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loadlab-linux-x64
+          path: dist/release/*

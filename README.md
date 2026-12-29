@@ -88,3 +88,13 @@ On PowerShell: `$env:BROWSERS="chromium,firefox,webkit"; npm.cmd run test:e2e`.
 ## Safety Boundary
 
 Load Lab listens strictly on `127.0.0.1`. Its workload engine **never** sends traffic to public or third-party websites — only to its built-in isolated loopback fixtures or an explicitly opted-in local HTTP application returning `X-Load-Lab: allow`. Do not expose Load Lab through a public tunnel or shared reverse proxy.
+
+
+## Native .NET 11 Standalone Edition (`native/`)
+
+Alongside the Node.js web deployment, Load Lab ships a **self-contained single-file .NET 11** desktop & server edition built from the exact same dashboard UI assets (`<EmbeddedResource>` links in `native/LoadLab.Core`):
+
+- **`LoadLab-win-x64.exe`** (`native/LoadLab.Desktop`): Native Windows desktop app with embedded **WebView2** (plus automatic system-browser fallback), toolbar (`Copy Operator Key`, `Open in Browser`, `Data Folder`, `Reload`, `Exit`), and `--headless` mode.
+- **`LoadLab-Server-win-x64.exe` / `load-lab-linux-x64`** (`native/LoadLab.Cli`): Cross-platform standalone single-file loopback server (`--port`, `--data-dir`, `--app-port`, `--open`, `--version`).
+
+Run `dotnet test native/LoadLab.Tests/LoadLab.Tests.csproj -c Release` to verify, or download prebuilt standalone executables from [GitHub Releases](https://github.com/DeNNiiInc/Load-Lab/releases).

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <AssemblyName>LoadLab.Core</AssemblyName>
+    <RootNamespace>LoadLab.Core</RootNamespace>
+    <Version>2.3.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\index.html" LogicalName="assets/index.html" />
+    <EmbeddedResource Include="..\..\styles.css" LogicalName="assets/styles.css" />
+    <EmbeddedResource Include="..\..\script.js" LogicalName="assets/script.js" />
+    <EmbeddedResource Include="..\..\model.js" LogicalName="assets/model.js" />
+    <EmbeddedResource Include="..\..\insights.js" LogicalName="assets/insights.js" />
+    <EmbeddedResource Include="..\..\analytics.js" LogicalName="assets/analytics.js" />
+    <EmbeddedResource Include="..\..\mark.svg" LogicalName="assets/mark.svg" />
+    <EmbeddedResource Include="..\..\examples\example.com-observation.json" LogicalName="assets/example.json" />
+  </ItemGroup>
+</Project>

@@ -32,3 +32,12 @@
 
 ## v2.0.0 — Application redesign
 - Modern responsive dashboard, bounded local workload engine, JSON/CSV exports, Playwright E2E suite.
+
+
+### Added (.NET 11 Native Standalone Edition)
+- Added `native/LoadLab.sln` targeting **`net11.0`** / **`net11.0-windows`**:
+  - `LoadLab.Core`: Kestrel loopback API, `WorkloadEngine` (with monotonic 1,000 ms timeout floor & strict `X-Load-Lab: allow` opt-in), `LoadLabStore` (Schema v2 SQLite + HMAC integrity seal), `AuthService` (local keys, RS256 `at+jwt`, group/role mapping, service identities, revocable sessions), `Tenancy`, `AnalyticsService`, and `ObservabilityService` (Prometheus, traces, secret redaction), embedding the exact web dashboard UI assets.
+  - `LoadLab.Desktop`: Native Windows **WebView2** desktop wrapper with toolbar, clipboard key copy, browser fallback, and `--headless` mode.
+  - `LoadLab.Cli`: Cross-platform standalone single-file server (`--port`, `--data-dir`, `--app-port`, `--open`, `--version`).
+  - `LoadLab.Tests`: xUnit unit & integration suite covering models, engine, auth/JWT/HMAC, tenancy isolation, storage recovery, observability, and security headers.
+- Added `.github/workflows/native-release.yml` for Ubuntu & Windows .NET 11 testing, single-file packaging, and live HTTP smoke testing.
