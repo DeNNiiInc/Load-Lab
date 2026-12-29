@@ -28,7 +28,7 @@ import {
   validateScheduleInput,
 } from './tenancy.js';
 
-const VERSION = '2.3.1';
+const VERSION = '2.3.2';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']],
@@ -295,7 +295,7 @@ export async function serve({
           if (pathname === '/api/status') {
             return reply(200, {
               run: lab.snapshot(),
-              appPort: appPort ?? null,
+              appPort: lab.getAppPort(),
               identity,
               storage: storage.healthy(),
               version: VERSION,
@@ -460,6 +460,67 @@ export async function serve({
             storage.record(identity.name, 'auth.logout');
           }
           return reply(200, { signedOut: true });
+        }
+
+        // ---------------- POST /api/local-app (loopback-only live workload target) ----------------
+        if (req.method === 'POST' && pathname === '/api/local-app') {
+          if (!canRunTests(identity.role)) {
+            storage.record(identity.name, 'denied');
+            return reply(403, 'Operator access required.');
+          }
+          const input = await readJsonBody(req, 2048);
+          const raw = typeof input?.url === 'string' ? input.url.trim() : '';
+          if (!raw) {
+            lab.setAppPort(null);
+            storage.record(identity.name, 'local_app.disconnect');
+            return reply(200, { appPort: null, origin: null });
+          }
+          const normalized = raw.includes('://') ? raw : 'http://' + raw;
+          let parsed;
+          try {
+            parsed = new URL(normalized);
+          } catch {
+            return reply(
+              400,
+              'Only local loopback URLs (http://127.0.0.1:<port> or http://localhost:<port>, ports 1024–65535) are supported for live workload tests.',
+            );
+          }
+          const targetPort = Number(parsed.port);
+          if (
+            parsed.protocol !== 'http:' ||
+            (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') ||
+            parsed.username ||
+            parsed.password ||
+            !Number.isInteger(targetPort) ||
+            targetPort < 1024 ||
+            targetPort > 65535 ||
+            targetPort === server.address().port
+          ) {
+            return reply(
+              400,
+              'Only local loopback URLs (http://127.0.0.1:<port> or http://localhost:<port>, ports 1024–65535) are supported for live workload tests.',
+            );
+          }
+          const probe = await lab.probeLocalApp(targetPort);
+          if (probe.status === 'denied') {
+            return reply(
+              400,
+              'Local app responded, but did not send the required "X-Load-Lab: allow" opt-in header on HEAD /.',
+            );
+          }
+          if (typeof probe.status !== 'number') {
+            return reply(
+              400,
+              'Could not reach a local server at http://127.0.0.1:' + targetPort + '. Start your local app first.',
+            );
+          }
+          lab.setAppPort(targetPort);
+          storage.record(identity.name, 'local_app.connect');
+          return reply(200, {
+            appPort: targetPort,
+            origin: 'http://127.0.0.1:' + targetPort,
+            optInVerified: true,
+          });
         }
 
         // ---------------- POST /api/analyze-url (single-visit probe, max 1 in-flight) ----------------

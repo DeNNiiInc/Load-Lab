@@ -19,7 +19,7 @@ public sealed class WorkloadEngine : IAsyncDisposable
     private const int RequestTimeoutMs = 1000;
     private const int WallClockLimitMs = 120_000;
 
-    private readonly int? _appPort;
+    private int? _appPort;
     private readonly LoadLabStore? _store;
     private readonly WebApplication _fixtureApp;
     private readonly int _fixturePort;
@@ -121,6 +121,26 @@ public sealed class WorkloadEngine : IAsyncDisposable
     {
         var delta = r.State == "running" ? Stopwatch.GetElapsedTime(r.SinceTicks).TotalMilliseconds : 0;
         return (int)Math.Round(r.ElapsedMs + delta);
+    }
+
+    public int? AppPort { get { lock (_lock) return _appPort; } }
+
+    public void SetAppPort(int? port)
+    {
+        lock (_lock)
+        {
+            if (IsActive(_run))
+                throw new InvalidOperationException("Stop the active test before changing the local app.");
+            if (port.HasValue && (port.Value < 1024 || port.Value > 65535 || port.Value == _fixturePort))
+                throw new ArgumentException("Local app port must be between 1024 and 65535.");
+            _appPort = port;
+        }
+    }
+
+    public async Task<object> ProbeLocalAppAsync(int port, CancellationToken ct = default)
+    {
+        var res = await SendRequestAsync(port, "/", RunConfig.Defaults with { Target = "app", Method = "GET" }, 0, ct, probe: true);
+        return res.Status;
     }
 
     public RunReport? Snapshot()

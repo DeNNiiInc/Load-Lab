@@ -91,6 +91,7 @@ function request(port, path, config, seq, signal, probe = false) {
 export async function createLab(appPort, store) {
   if (appPort != null && (!Number.isInteger(appPort) || appPort < 1024 || appPort > 65535))
     throw Error('LAB_APP_PORT must be a local port between 1024 and 65535.');
+  let currentAppPort = appPort ?? null;
   const server = http.createServer(fixture).listen(0, HOST);
   await once(server, 'listening');
   const port = server.address().port;
@@ -146,7 +147,7 @@ export async function createLab(appPort, store) {
     const asset = user.queue.length > 0;
     const seq = ++r.sent;
     if (!asset) user.begin = performance.now();
-    const data = await request(c.target === 'app' ? appPort : port, path, c, seq, r.abort.signal);
+    const data = await request(c.target === 'app' ? currentAppPort : port, path, c, seq, r.abort.signal);
     if (data.status === 'denied') {
       data.status = 'network';
       finish(r, 'failed', 'Local application withdrew permission.');
@@ -188,7 +189,7 @@ export async function createLab(appPort, store) {
   function start(input, actor = 'test') {
     const config = validate(input);
     if (closed || active(run)) throw Error('A run is already active.');
-    if (config.target === 'app' && (!appPort || appPort === port))
+    if (config.target === 'app' && (!currentAppPort || currentAppPort === port))
       throw Error('No local application configured.');
     const id = randomUUID();
     store?.record(actor, 'start', id);
@@ -214,7 +215,7 @@ export async function createLab(appPort, store) {
       tick(r);
     }
     if (config.target === 'app') {
-      const probe = request(appPort, '/', config, 0, r.abort.signal, true).then(({ status }) => {
+      const probe = request(currentAppPort, '/', config, 0, r.abort.signal, true).then(({ status }) => {
         if (r.done) return;
         if (status !== 200) {
           finish(r, 'failed', 'Expected HEAD / with HTTP 200 and X-Load-Lab set to allow.');
@@ -247,11 +248,27 @@ export async function createLab(appPort, store) {
       r.state = 'running';
     } else throw Error('Invalid transition.');
   }
+  function setAppPort(nextPort) {
+    if (active(run)) throw Error('Stop the active test before changing the local app.');
+    if (nextPort !== null && (!Number.isInteger(nextPort) || nextPort < 1024 || nextPort > 65535 || nextPort === port)) {
+      throw Error('Local app port must be between 1024 and 65535.');
+    }
+    currentAppPort = nextPort;
+  }
+  async function probeLocalApp(targetPort) {
+    const controller = new AbortController();
+    try {
+      const res = await request(targetPort, '/', { target: 'app', method: 'GET' }, 0, controller.signal, true);
+      return { ok: typeof res.status === 'number', status: res.status };
+    } finally {
+      controller.abort();
+    }
+  }
   async function close() {
     closed = true;
     if (active(run)) await finish(run, 'stopped', 'Server shutdown.');
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
-  return { start, control, snapshot: () => snapshot(), history, close };
+  return { start, control, snapshot: () => snapshot(), history, close, getAppPort: () => currentAppPort, setAppPort, probeLocalApp };
 }

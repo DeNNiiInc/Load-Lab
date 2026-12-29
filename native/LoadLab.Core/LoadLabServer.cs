@@ -320,7 +320,7 @@ public sealed partial class LoadLabServer : IAsyncDisposable
                 {
                     if (path == "/api/status")
                     {
-                        await WriteJson(ctx, 200, new { run = engine.Snapshot(), appPort, identity, storage = store.IsHealthy, version = LoadLabVersion.Current, oidcEnabled = false, openAccess = isOpenLocal, domainVerificationEnabled = false });
+                        await WriteJson(ctx, 200, new { run = engine.Snapshot(), appPort = engine.AppPort, identity, storage = store.IsHealthy, version = LoadLabVersion.Current, oidcEnabled = false, openAccess = isOpenLocal, domainVerificationEnabled = false });
                     }
                     else if (path == "/api/domains")
                     {
@@ -504,6 +504,50 @@ public sealed partial class LoadLabServer : IAsyncDisposable
                         _ = await ReadBodyAsync(ctx, 2048);
                         await engine.ControlAsync(runM.Groups[1].Value, runM.Groups[2].Value, identity.Name);
                         await WriteJson(ctx, 200, engine.Snapshot()!);
+                    }
+                }
+                else if (method == "POST" && path == "/api/local-app")
+                {
+                    if (!Tenancy.CanRunTests(identity.Role)) { store.Record(identity.Name, "denied"); await WriteJson(ctx, 403, new { error = "Operator access required." }); }
+                    else
+                    {
+                        var el = await ReadBodyAsync(ctx, 2048);
+                        var raw = el.ValueKind == JsonValueKind.Object && el.TryGetProperty("url", out var uEl) && uEl.ValueKind == JsonValueKind.String
+                            ? uEl.GetString()?.Trim() ?? ""
+                            : "";
+                        if (string.IsNullOrEmpty(raw))
+                        {
+                            engine.SetAppPort(null);
+                            store.Record(identity.Name, "local_app.disconnect");
+                            await WriteJson(ctx, 200, new { appPort = (int?)null, origin = (string?)null });
+                        }
+                        else
+                        {
+                            const string msg = "Only local loopback URLs (http://127.0.0.1:<port> or http://localhost:<port>, ports 1024–65535) are supported for live workload tests.";
+                            var normalized = raw.Contains("://", StringComparison.Ordinal) ? raw : "http://" + raw;
+                            if (!Uri.TryCreate(normalized, UriKind.Absolute, out var parsed)
+                                || parsed.Scheme != "http"
+                                || parsed.Host is not ("127.0.0.1" or "localhost")
+                                || !string.IsNullOrEmpty(parsed.UserInfo)
+                                || parsed.IsDefaultPort
+                                || parsed.Port < 1024
+                                || parsed.Port > 65535
+                                || (holder is not null && parsed.Port == holder.Port))
+                            {
+                                throw new ArgumentException(msg);
+                            }
+
+                            var targetPort = parsed.Port;
+                            var probeStatus = await engine.ProbeLocalAppAsync(targetPort, ctx.RequestAborted);
+                            if (probeStatus is "denied")
+                                throw new ArgumentException("Local app responded, but did not send the required \"X-Load-Lab: allow\" opt-in header on HEAD /.");
+                            if (probeStatus is not int)
+                                throw new ArgumentException($"Could not reach a local server at http://127.0.0.1:{targetPort}. Start your local app first.");
+
+                            engine.SetAppPort(targetPort);
+                            store.Record(identity.Name, "local_app.connect");
+                            await WriteJson(ctx, 200, new { appPort = targetPort, origin = $"http://127.0.0.1:{targetPort}", optInVerified = true });
+                        }
                     }
                 }
                 else if (method == "POST" && path == "/api/analyze-url")

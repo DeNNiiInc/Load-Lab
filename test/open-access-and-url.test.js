@@ -17,7 +17,7 @@ test('openAccess serves /api/status without Authorization and hides domain verif
   const body = await res.json();
   assert.equal(body.openAccess, true);
   assert.equal(body.domainVerificationEnabled, false);
-  assert.equal(body.version, '2.3.1');
+  assert.equal(body.version, '2.3.2');
   assert.equal(body.identity.role, 'org_admin');
 });
 
@@ -99,4 +99,76 @@ test('POST /api/analyze-url follows redirects, measures single visit, and valida
     });
     assert.equal(badRes.status, 400, `expected 400 for ${badUrl}`);
   }
+});
+
+test('POST /api/local-app connects opted-in loopback app, rejects public URLs and missing opt-in, and disconnects', async (t) => {
+  const optedIn = http.createServer((req, res) => {
+    res.writeHead(200, { 'X-Load-Lab': 'allow' });
+    res.end('ok');
+  });
+  const noHeader = http.createServer((req, res) => {
+    res.writeHead(200);
+    res.end('nope');
+  });
+  optedIn.listen(0, '127.0.0.1');
+  noHeader.listen(0, '127.0.0.1');
+  await Promise.all([once(optedIn, 'listening'), once(noHeader, 'listening')]);
+  const okPort = optedIn.address().port;
+  const denyPort = noHeader.address().port;
+
+  const app = await serve({ openAccess: true });
+  t.after(async () => {
+    await app.close();
+    optedIn.close();
+    noHeader.close();
+  });
+
+  const headers = {
+    origin: app.origin,
+    'x-load-lab': 'dashboard',
+    'content-type': 'application/json',
+  };
+
+  // Reject public hosts
+  for (const pub of ['https://example.com', 'http://example.com:8080', 'http://10.0.0.1:8080']) {
+    const r = await fetch(app.origin + '/api/local-app', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ url: pub }),
+    });
+    assert.equal(r.status, 400, `expected 400 for ${pub}`);
+  }
+
+  // Reject loopback without X-Load-Lab: allow
+  const denied = await fetch(app.origin + '/api/local-app', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ url: `http://127.0.0.1:${denyPort}` }),
+  });
+  assert.equal(denied.status, 400);
+
+  // Connect opted-in loopback server
+  const conn = await fetch(app.origin + '/api/local-app', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ url: `http://localhost:${okPort}` }),
+  });
+  assert.equal(conn.status, 200);
+  const connJson = await conn.json();
+  assert.equal(connJson.appPort, okPort);
+  assert.equal(connJson.optInVerified, true);
+
+  const st1 = await (await fetch(app.origin + '/api/status')).json();
+  assert.equal(st1.appPort, okPort);
+
+  // Disconnect
+  const disc = await fetch(app.origin + '/api/local-app', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ url: '' }),
+  });
+  assert.equal(disc.status, 200);
+  assert.equal((await disc.json()).appPort, null);
+  const st2 = await (await fetch(app.origin + '/api/status')).json();
+  assert.equal(st2.appPort, null);
 });

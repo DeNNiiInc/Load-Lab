@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.3.2 — 2,000-User / 1-Hour Offline Model & Loopback Local App URL Input
+
+### Added
+- **Expanded Offline Capacity Model (`insights.js`, `index.html`, `script.js`)**: supports up to **2,000 virtual users** and **3,600 s (1 hour)** duration in **Site analysis** using exact slot-grouped discrete scheduling (bit-for-bit parity with per-user simulation) and 60-bucket chart/table aggregation for runs longer than 120 s.
+- **Direct loopback local app URL input (`POST /api/local-app`)**: connect `http://127.0.0.1:<port>` or `http://localhost:<port>` (ports `1024–65535`) straight from the **Workspace** tab without restarting with `--app-port` / `LAB_APP_PORT`. Verifies reachability and the required `X-Load-Lab: allow` opt-in header on `HEAD /`, and rejects all non-loopback hosts.
+
+### Changed
+- Bumped version to `2.3.2`.
+
+### Preserved
+- Multi-user concurrent live workload traffic remains strictly bounded to isolated local fixtures and explicitly opted-in loopback local applications (`127.0.0.1` / `localhost` with `X-Load-Lab: allow`).
+
 ## v2.3.1 — Open Local Access, Direct URL Analysis & SQLite WAL Concurrency
 
 ### Added

@@ -556,6 +556,9 @@ async function poll() {
     const opt = $('target').options[3];
     opt.disabled = !localPort;
     opt.text = localPort ? 'Local app · 127.0.0.1:' + localPort : 'Local app · not connected';
+    if (localPort && document.activeElement !== $('localAppUrl')) {
+      $('localAppUrl').placeholder = 'http://127.0.0.1:' + localPort;
+    }
     currentRun = data.run;
     if (!pinned && (live(data.run) || live(run) || (data.run && lastId !== data.run.id))) {
       lastId = data.run?.id;
@@ -599,6 +602,41 @@ async function action(name) {
 $('config').onsubmit = (e) => {
   e.preventDefault();
   if (!run) action('start');
+};
+async function connectLocalApp() {
+  const btn = $('connectLocalApp');
+  const status = $('localAppStatus');
+  const url = $('localAppUrl').value.trim();
+  btn.disabled = true;
+  status.className = 'muted-note';
+  status.textContent = url ? 'Checking opt-in header…' : 'Disconnecting…';
+  try {
+    const res = await api('local-app', { url });
+    localPort = res.appPort;
+    const opt = $('target').options[3];
+    opt.disabled = !localPort;
+    opt.text = localPort ? 'Local app · 127.0.0.1:' + localPort : 'Local app · not connected';
+    if (localPort) {
+      $('target').value = 'app';
+      status.textContent = 'Connected to ' + res.origin + ' (X-Load-Lab: allow verified).';
+    } else {
+      if ($('target').value === 'app') $('target').value = 'store';
+      status.textContent = 'Local app disconnected.';
+    }
+    update();
+  } catch (err) {
+    status.className = 'bad';
+    status.textContent = err.message || 'Could not connect local app.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+$('connectLocalApp').onclick = connectLocalApp;
+$('localAppUrl').onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    connectLocalApp();
+  }
 };
 $('pause').onclick = () => action(run.state === 'paused' ? 'resume' : 'pause');
 $('stop').onclick = () => action('stop');
@@ -1370,17 +1408,42 @@ function refreshEstimate() {
   }
   const { completed, unfinished, perSecond } = estimate;
   text('estimate', countLabel(completed, 'completed visit') + ' · ' + unfinished + ' unfinished');
-  const high = Math.max(...perSecond, 1),
+  const bucketed = perSecond.length > 120;
+  const buckets = [];
+  if (bucketed) {
+    const count = 60;
+    const size = Math.ceil(perSecond.length / count);
+    for (let i = 0; i < perSecond.length; i += size) {
+      const endSec = Math.min(perSecond.length, i + size);
+      let sum = 0;
+      for (let j = i; j < endSec; j++) sum += perSecond[j];
+      buckets.push({ label: `${i + 1}–${endSec} s`, value: sum, avgPerSec: +(sum / (endSec - i)).toFixed(1) });
+    }
+  } else {
+    for (let i = 0; i < perSecond.length; i++) {
+      buckets.push({ label: `Second ${i + 1}`, value: perSecond[i], avgPerSec: perSecond[i] });
+    }
+  }
+  const peakSec = Math.max(...perSecond);
+  const high = Math.max(...buckets.map((b) => b.value), 1),
     width = Math.max(200, $('bars').clientWidth - 20),
-    step = width / perSecond.length;
-  $('bars').setAttribute('aria-label', 'Modelled visit completions per second: ' + perSecond.join(', '));
+    step = width / buckets.length;
+  $('bars').setAttribute(
+    'aria-label',
+    bucketed
+      ? `Modelled visit completions across ${perSecond.length} seconds in ${buckets.length} buckets`
+      : 'Modelled visit completions per second: ' + perSecond.join(', '),
+  );
   $('bars').setAttribute('viewBox', '0 0 ' + (width + 20) + ' 164');
   $('bars').innerHTML =
     '<text x="1" y="13" fill="currentColor">Peak · ' +
-    Math.max(...perSecond) +
-    ' visits/s</text>' +
-    perSecond
-      .map((n, i) => {
+    peakSec +
+    ' visits/s' +
+    (bucketed ? ' (' + buckets.length + ' buckets)' : '') +
+    '</text>' +
+    buckets
+      .map((b, i) => {
+        const n = b.value;
         const height = (n * 104) / high;
         const middle = 10 + step * (i + 0.5);
         return (
@@ -1392,11 +1455,13 @@ function refreshEstimate() {
           (133 - height) +
           '" height="' +
           height +
-          '"><title>Second ' +
-          (i + 1) +
+          '"><title>' +
+          b.label +
           ' · ' +
           n +
-          ' visits</title></rect>' +
+          ' visits' +
+          (bucketed ? ' (' + b.avgPerSec + '/s avg)' : '') +
+          '</title></rect>' +
           (n && step >= 18
             ? '<text text-anchor="middle" x="' +
               middle +
@@ -1417,10 +1482,18 @@ function refreshEstimate() {
     perSecond.length +
     ' s</text>';
   $('secondsTable').hidden = false;
-  for (const [i, value] of perSecond.entries()) {
-    const row = $('values').insertRow();
-    row.insertCell().textContent = i + 1;
-    row.insertCell().textContent = value;
+  if (bucketed) {
+    for (const b of buckets) {
+      const row = $('values').insertRow();
+      row.insertCell().textContent = b.label;
+      row.insertCell().textContent = b.value + ' (' + b.avgPerSec + '/s)';
+    }
+  } else {
+    for (const [i, value] of perSecond.entries()) {
+      const row = $('values').insertRow();
+      row.insertCell().textContent = i + 1;
+      row.insertCell().textContent = value;
+    }
   }
   $('downloadSite').disabled = false;
 }

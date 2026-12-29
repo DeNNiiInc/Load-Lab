@@ -22,7 +22,7 @@ public class StorageAnalyticsObservabilityTests
         var health = await http.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Contains("frame-ancestors 'none'", health.Headers.GetValues("Content-Security-Policy").First());
-        Assert.Contains("2.3.1", await health.Content.ReadAsStringAsync());
+        Assert.Contains("2.3.2", await health.Content.ReadAsStringAsync());
 
         var ready = await http.GetAsync("/ready");
         Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
@@ -187,7 +187,7 @@ public class StorageAnalyticsObservabilityTests
             var statusJson = JsonDocument.Parse(await statusRes.Content.ReadAsStringAsync()).RootElement;
             Assert.True(statusJson.GetProperty("openAccess").GetBoolean());
             Assert.False(statusJson.GetProperty("domainVerificationEnabled").GetBoolean());
-            Assert.Equal("2.3.1", statusJson.GetProperty("version").GetString());
+            Assert.Equal("2.3.2", statusJson.GetProperty("version").GetString());
 
             // Direct single-visit URL analysis follows redirect
             using var req = new HttpRequestMessage(HttpMethod.Post, "/api/analyze-url");
@@ -217,6 +217,61 @@ public class StorageAnalyticsObservabilityTests
         {
             listener.Stop();
             listener.Close();
+        }
+    }
+
+    [Fact]
+    public async Task Server_LocalAppEndpointEnforcesLoopbackAndOptIn()
+    {
+        var okPort = GetFreePort();
+        var denyPort = GetFreePort();
+        var okListener = new HttpListener();
+        var denyListener = new HttpListener();
+        okListener.Prefixes.Add($"http://127.0.0.1:{okPort}/");
+        denyListener.Prefixes.Add($"http://127.0.0.1:{denyPort}/");
+        okListener.Start();
+        denyListener.Start();
+        var okTask = Task.Run(() =>
+        {
+            try { var c = okListener.GetContext(); c.Response.Headers["X-Load-Lab"] = "allow"; c.Response.StatusCode = 200; c.Response.Close(); } catch { }
+        });
+        var denyTask = Task.Run(() =>
+        {
+            try { var c = denyListener.GetContext(); c.Response.StatusCode = 200; c.Response.Close(); } catch { }
+        });
+
+        try
+        {
+            var op = AuthService.NewOperator();
+            await using var srv = await LoadLabServer.StartAsync(port: 0, customAuth: AuthService.CreateLocal([op]), openAccess: true);
+            using var http = new HttpClient { BaseAddress = new Uri(srv.Origin) };
+
+            HttpRequestMessage PostLocal(string url)
+            {
+                var m = new HttpRequestMessage(HttpMethod.Post, "/api/local-app");
+                m.Headers.TryAddWithoutValidation("Origin", srv.Origin);
+                m.Headers.TryAddWithoutValidation("X-Load-Lab", "dashboard");
+                m.Content = new StringContent(JsonSerializer.Serialize(new { url }), Encoding.UTF8, "application/json");
+                return m;
+            }
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(PostLocal("https://example.com"))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(PostLocal("http://example.com:8080"))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(PostLocal($"http://127.0.0.1:{denyPort}"))).StatusCode);
+
+            var conn = await http.SendAsync(PostLocal($"http://127.0.0.1:{okPort}"));
+            Assert.Equal(HttpStatusCode.OK, conn.StatusCode);
+            Assert.Contains(okPort.ToString(), await http.GetStringAsync("/api/status"));
+
+            var disc = await http.SendAsync(PostLocal(""));
+            Assert.Equal(HttpStatusCode.OK, disc.StatusCode);
+            Assert.Contains("\"appPort\":null", await http.GetStringAsync("/api/status"));
+        }
+        finally
+        {
+            okListener.Stop(); okListener.Close();
+            denyListener.Stop(); denyListener.Close();
+            await Task.WhenAll(okTask, denyTask);
         }
     }
 

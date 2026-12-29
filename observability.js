@@ -25,7 +25,7 @@ export function redact(value, depth = 0) {
 
 export function createObservability({
   service = 'load-lab',
-  version = '2.3.1',
+  version = '2.3.2',
   logStream = null,
   enableEventLoopMonitor = true,
 } = {}) {
