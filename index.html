@@ -9,13 +9,14 @@
     <script type="module" src="/script.js"></script>
   </head>
   <body>
+    <a class="skip-link" href="#mainContent">Skip to content</a>
     <section id="gate" class="wrap">
       <form id="login" class="panel">
         <div class="brand"><img src="/mark.svg" alt="" width="38" height="38" />Load Lab</div>
         <h1>Sign in</h1>
         <p>
-          Use your organisation’s access token or your local key. For local accounts, the terminal shows the
-          key file on first start.
+          Use your organisation’s access token, session token, or your local key. For local accounts, the
+          terminal shows the key file on first start.
         </p>
         <label for="key">Access key or enterprise token</label>
         <input id="key" type="password" required maxlength="8200" autocomplete="off" spellcheck="false" />
@@ -27,11 +28,17 @@
     <header hidden>
       <div class="wrap bar">
         <a class="brand" href="/"><img src="/mark.svg" width="38" height="38" alt="" />Load Lab</a>
-        <nav>
-          <button id="workspace" aria-current="page">Workspace</button
-          ><button id="sites">Site analysis</button><button id="history">Run history</button>
+        <nav aria-label="Primary navigation">
+          <button id="workspace" aria-current="page">Workspace</button>
+          <button id="sites">Site analysis</button>
+          <button id="history">Run history</button>
+          <button id="navOverview">Overview</button>
+          <button id="navCompare">Compare</button>
+          <button id="navMonitoring">Monitoring</button>
+          <button id="navAdmin">Admin</button>
         </nav>
-        <span id="engine" role="status">Connecting</span><button id="account" class="link">Account</button>
+        <span id="engine" role="status">Connecting</span>
+        <button id="account" class="link">Account</button>
         <button class="icon" id="theme" aria-label="Toggle dark mode" title="Toggle dark mode">
           <svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" /></svg>
         </button>
@@ -43,21 +50,66 @@
         </button>
       </div>
     </header>
-    <main class="wrap" hidden>
+    <main id="mainContent" class="wrap" hidden>
       <div class="heading">
         <div>
-          <div class="eyebrow">Website stress test</div>
+          <div class="eyebrow">Beyond Cloud Technology · Enterprise Performance Platform</div>
           <h1 id="title">Test workspace</h1>
         </div>
         <div class="actions">
-          <button id="reset" hidden>New test</button><button id="export" hidden>Export</button>
-          <button id="pause" hidden>Pause</button><button id="stop" hidden>Stop test</button>
+          <button id="reset" hidden>New test</button>
+          <button id="export" hidden>Export</button>
+          <button id="pause" hidden>Pause</button>
+          <button id="stop" hidden>Stop test</button>
           <button id="start" class="primary" form="config" disabled>
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l14-8z" /></svg>Run test
           </button>
         </div>
       </div>
       <p role="alert" id="error" hidden></p>
+
+      <!-- Overview Page -->
+      <section id="overviewPage" hidden aria-label="Executive overview">
+        <div class="kpi-grid">
+          <div class="panel kpi-card"><span>Retained runs</span><strong id="ovTotalRuns">0</strong><small id="ovOrgLabel">Default Organisation</small></div>
+          <div class="panel kpi-card"><span>Pass rate</span><strong id="ovPassRate">—</strong><small>Completed runs</small></div>
+          <div class="panel kpi-card"><span>Median P95</span><strong id="ovMedianP95">—</strong><small>Across completed runs</small></div>
+          <div class="panel kpi-card"><span>Storage &amp; schema</span><strong id="ovStorage">OK</strong><small id="ovSchema">Schema v2</small></div>
+        </div>
+        <div class="panel section-gap">
+          <div class="row">
+            <div>
+              <div class="eyebrow">Historical trend</div>
+              <h2>P50 / P95 / P99 Latency Across Runs</h2>
+            </div>
+            <button id="ovRefresh" class="link" type="button">Refresh</button>
+          </div>
+          <svg id="trendChart" class="wide-chart" role="img" aria-label="Latency percentile trend across retained runs"></svg>
+          <div class="legend-row" aria-hidden="true">
+            <span><i class="swatch swatch-p50"></i>P50</span>
+            <span><i class="swatch swatch-p95"></i>P95</span>
+            <span><i class="swatch swatch-p99"></i>P99</span>
+          </div>
+          <p id="trendEmpty" class="muted-note">Run two or more tests to inspect latency trends across releases.</p>
+        </div>
+        <div class="two-col section-gap">
+          <div class="panel">
+            <h2>Active Projects &amp; SLOs</h2>
+            <div id="ovProjects"></div>
+          </div>
+          <div class="panel">
+            <h2>Quick Actions</h2>
+            <div class="quick-actions">
+              <button type="button" id="qaRunTest" class="primary">Open test workspace</button>
+              <button type="button" id="qaCompare">Compare releases</button>
+              <button type="button" id="qaMonitor">Inspect monitoring</button>
+              <button type="button" id="qaAdmin">Organisation &amp; audit</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Site Analysis -->
       <section id="analysis" hidden>
         <div class="grid">
           <div class="panel">
@@ -75,8 +127,8 @@
           <div class="panel" id="modelSettings">
             <h2>Offline model</h2>
             <p>Estimates use the same page load time for every virtual visit.</p>
-            <label for="shape">Traffic pattern</label
-            ><select id="shape">
+            <label for="shape">Traffic pattern</label>
+            <select id="shape">
               <option value="steady">Steady</option>
               <option value="ramp">Ramp up</option>
               <option value="burst">Burst</option>
@@ -84,16 +136,16 @@
             </select>
             <div class="pair">
               <div>
-                <label for="size">Virtual users</label
-                ><input type="number" required min="1" max="12" id="size" value="8" />
+                <label for="size">Virtual users</label>
+                <input type="number" required min="1" max="12" id="size" value="8" />
               </div>
               <div>
-                <label for="span">Duration (s)</label
-                ><input type="number" required min="2" max="60" id="span" value="30" />
+                <label for="span">Duration (s)</label>
+                <input type="number" required min="2" max="60" id="span" value="30" />
               </div>
             </div>
-            <label for="delay">Think time (ms)</label
-            ><input type="number" id="delay" required min="100" max="3000" value="600" />
+            <label for="delay">Think time (ms)</label>
+            <input type="number" id="delay" required min="100" max="3000" value="600" />
             <p id="modelError" role="alert" class="bad"></p>
             <button id="downloadSite" class="primary" disabled>Export analysis</button>
           </div>
@@ -115,8 +167,8 @@
                   <table>
                     <thead>
                       <tr>
-                        <th>Second</th>
-                        <th>Completed visits</th>
+                        <th scope="col">Second</th>
+                        <th scope="col">Completed visits</th>
                       </tr>
                     </thead>
                     <tbody id="values"></tbody>
@@ -124,18 +176,312 @@
                 </div>
               </details>
               <p id="modelInfo">
-                This model cannot predict queueing, failures or server
-                capacity under load.
+                This model cannot predict queueing, failures or server capacity under load.
               </p>
+            </section>
+            <section class="panel" id="waterfallPanel" hidden>
+              <div class="eyebrow">Sanitized resource waterfall</div>
+              <h2>Resource Timing &amp; Bottlenecks</h2>
+              <p class="muted-note">URLs, paths, query strings, headers and cookies are stripped before display.</p>
+              <div id="bottleneckList"></div>
+              <div id="waterfallBars" class="waterfall"></div>
             </section>
           </div>
         </div>
       </section>
+
+      <!-- Run History -->
       <section id="past" class="panel" hidden>
-        <h2>Recent tests</h2>
-        <p>The last 20 reports survive restarts. Export a report to keep it longer.</p>
+        <div class="row">
+          <div>
+            <h2>Recent tests</h2>
+            <p>Retained reports survive restarts. Search, filter, tag baselines, or export a report.</p>
+          </div>
+          <button id="historyRefresh" class="link" type="button">Refresh</button>
+        </div>
+        <div class="filter-bar">
+          <input id="historySearch" type="search" placeholder="Search target, tag, actor, or notes…" aria-label="Search run history" />
+          <select id="historyFilterPass" aria-label="Filter by outcome">
+            <option value="">All outcomes</option>
+            <option value="true">Passed</option>
+            <option value="false">Failed</option>
+          </select>
+        </div>
         <div id="runs"></div>
+        <div id="reportMetaPanel" class="meta-editor" hidden>
+          <h3>Selected report metadata</h3>
+          <form id="reportMetaForm" class="meta-form">
+            <input id="metaReportId" type="hidden" />
+            <div class="pair">
+              <div>
+                <label for="metaReleaseTag">Release tag</label>
+                <input id="metaReleaseTag" placeholder="v2.3.0-rc1" maxlength="32" />
+              </div>
+              <div>
+                <label for="metaTags">Tags (comma-separated)</label>
+                <input id="metaTags" placeholder="checkout,baseline" maxlength="160" />
+              </div>
+            </div>
+            <label for="metaNotes">Notes</label>
+            <input id="metaNotes" placeholder="Short context for this run" maxlength="500" />
+            <label class="toggle">Mark as baseline<input id="metaBaseline" type="checkbox" role="switch" /></label>
+            <div class="actions">
+              <button class="primary" type="submit">Save metadata</button>
+              <button id="metaDelete" type="button">Delete report</button>
+            </div>
+            <p id="metaStatus" role="status"></p>
+          </form>
+        </div>
       </section>
+
+      <!-- Comparisons Page -->
+      <section id="comparePage" hidden aria-label="Release comparison">
+        <div class="panel">
+          <div class="row">
+            <h2>Baseline vs Candidate Comparison</h2>
+            <button id="runCompareBtn" class="primary" type="button">Compare runs</button>
+          </div>
+          <div class="pair section-gap-sm">
+            <div>
+              <label for="compareBaseline">Baseline run</label>
+              <select id="compareBaseline"></select>
+            </div>
+            <div>
+              <label for="compareCandidate">Candidate run</label>
+              <select id="compareCandidate"></select>
+            </div>
+          </div>
+          <p id="compareError" role="alert" class="bad"></p>
+        </div>
+        <div id="compareResult" class="section-gap" hidden>
+          <div class="panel">
+            <div class="row">
+              <h2 id="compareVerdictTitle">Comparison Verdict</h2>
+              <span id="compareVerdictBadge" class="pill">Stable</span>
+            </div>
+            <ul id="compareReasons" class="plain-list"></ul>
+          </div>
+          <div class="panel section-gap table-wrapper" tabindex="0" role="region" aria-label="Metric comparison table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Metric</th>
+                  <th scope="col">Baseline</th>
+                  <th scope="col">Candidate</th>
+                  <th scope="col">Delta</th>
+                  <th scope="col">Change</th>
+                </tr>
+              </thead>
+              <tbody id="compareRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Monitoring Page -->
+      <section id="monitoringPage" hidden aria-label="Monitoring and observability">
+        <div class="kpi-grid">
+          <div class="panel kpi-card"><span>Uptime</span><strong id="monUptime">—</strong><small>Current process</small></div>
+          <div class="panel kpi-card"><span>Event-loop P99</span><strong id="monLoop">—</strong><small>Responsiveness</small></div>
+          <div class="panel kpi-card"><span>RSS Memory</span><strong id="monMemory">—</strong><small id="monHeap">Heap —</small></div>
+          <div class="panel kpi-card"><span>API P95</span><strong id="monApiP95">—</strong><small id="monDenied">0 denied</small></div>
+        </div>
+        <div class="two-col section-gap">
+          <div class="panel">
+            <div class="row">
+              <h2>Prometheus Exposition</h2>
+              <div class="actions">
+                <button id="monRefresh" class="link" type="button">Refresh</button>
+                <button id="monDownloadProm" type="button">Download .prom</button>
+              </div>
+            </div>
+            <pre id="promPreview" class="code-box">Operator access required to view operational metrics.</pre>
+          </div>
+          <div class="panel">
+            <h2>Server Telemetry Import &amp; Correlation</h2>
+            <p class="muted-note">Import authorised CPU, memory, event-loop or DB latency samples (JSON or CSV).</p>
+            <form id="telemetryForm">
+              <div class="pair">
+                <div>
+                  <label for="telSource">Source label</label>
+                  <input id="telSource" value="app-server" maxlength="64" required />
+                </div>
+                <div>
+                  <label for="telFormat">Format</label>
+                  <select id="telFormat">
+                    <option value="json">JSON</option>
+                    <option value="csv">CSV</option>
+                  </select>
+                </div>
+              </div>
+              <label for="telRunId">Correlate with run (optional)</label>
+              <select id="telRunId"><option value="">No specific run</option></select>
+              <label for="telData">Metrics payload</label>
+              <textarea id="telData" rows="4" placeholder='[{"timestamp":"2026-12-29T00:00:00Z","cpuPct":62,"memoryPct":54,"eventLoopMs":12,"dbLatencyMs":28}]'></textarea>
+              <button class="primary section-gap-sm" type="submit">Import &amp; correlate</button>
+              <p id="telStatus" role="status"></p>
+            </form>
+            <div id="telList" class="section-gap-sm"></div>
+          </div>
+        </div>
+        <div class="panel section-gap">
+          <h2>Recent Trace Spans</h2>
+          <div class="table-wrapper" tabindex="0" role="region" aria-label="Recent trace spans">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Operation</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Duration</th>
+                  <th scope="col">Trace ID</th>
+                </tr>
+              </thead>
+              <tbody id="traceRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Admin Page -->
+      <section id="adminPage" hidden aria-label="Enterprise administration">
+        <div class="tabs admin-tabs" role="tablist" aria-label="Administration sections">
+          <button type="button" id="admTabOrgs" role="tab" aria-selected="true">Organisations &amp; projects</button>
+          <button type="button" id="admTabAudit" role="tab" aria-selected="false">Audit &amp; integrity</button>
+          <button type="button" id="admTabSchedules" role="tab" aria-selected="false">Schedules</button>
+          <button type="button" id="admTabSessions" role="tab" aria-selected="false">Sessions</button>
+        </div>
+
+        <div id="admOrgs" class="panel section-gap-sm">
+          <div class="two-col">
+            <div>
+              <h2>Organisation Settings &amp; Branding</h2>
+              <form id="orgSettingsForm">
+                <label for="orgName">Organisation name</label>
+                <input id="orgName" maxlength="80" required />
+                <div class="pair">
+                  <div>
+                    <label for="orgDisplayName">Report brand header</label>
+                    <input id="orgDisplayName" maxlength="80" placeholder="Beyond Cloud Technology" />
+                  </div>
+                  <div>
+                    <label for="orgPrimaryColor">Accent color</label>
+                    <input id="orgPrimaryColor" maxlength="7" placeholder="#006c56" />
+                  </div>
+                </div>
+                <label for="orgFooterNote">Report footer disclaimer</label>
+                <input id="orgFooterNote" maxlength="160" />
+                <button class="primary section-gap-sm" type="submit">Save settings</button>
+                <p id="orgStatus" role="status"></p>
+              </form>
+            </div>
+            <div>
+              <h2>Projects</h2>
+              <form id="projectCreateForm">
+                <div class="pair">
+                  <div>
+                    <label for="projSlug">Slug</label>
+                    <input id="projSlug" placeholder="web-portal" maxlength="48" required />
+                  </div>
+                  <div>
+                    <label for="projName">Project name</label>
+                    <input id="projName" placeholder="Web Portal" maxlength="80" required />
+                  </div>
+                </div>
+                <label for="projP95">SLO P95 limit (ms)</label>
+                <input id="projP95" type="number" min="1" max="10000" value="500" />
+                <button type="submit" class="section-gap-sm">Create project</button>
+                <p id="projStatus" role="status"></p>
+              </form>
+              <div id="projectList" class="section-gap-sm"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="admAudit" class="panel section-gap-sm" hidden>
+          <div class="row">
+            <h2>Audit Log &amp; Integrity</h2>
+            <div class="actions">
+              <button id="verifyIntegrityBtn" class="primary" type="button">Verify integrity</button>
+              <button id="admExportAudit" type="button">Export JSON</button>
+            </div>
+          </div>
+          <p id="integrityResult" role="status" class="muted-note"></p>
+          <div class="filter-bar">
+            <input id="auditSearchAction" type="search" placeholder="Filter by action (e.g. start, denied, org)" aria-label="Filter audit action" />
+            <button id="auditRefreshBtn" type="button">Refresh</button>
+          </div>
+          <div class="table-wrapper" tabindex="0" role="region" aria-label="Audit log">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">UTC Time</th>
+                  <th scope="col">Actor</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Reference</th>
+                </tr>
+              </thead>
+              <tbody id="auditRows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="admSchedules" class="panel section-gap-sm" hidden>
+          <h2>Scheduled Reports</h2>
+          <form id="scheduleCreateForm">
+            <div class="three-col">
+              <div>
+                <label for="schedName">Schedule name</label>
+                <input id="schedName" placeholder="Weekly Executive Digest" maxlength="80" required />
+              </div>
+              <div>
+                <label for="schedCadence">Cadence</label>
+                <select id="schedCadence">
+                  <option value="daily">Daily</option>
+                  <option value="weekly" selected>Weekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              </div>
+              <div>
+                <label for="schedFormat">Format</label>
+                <select id="schedFormat">
+                  <option value="html">Executive HTML</option>
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
+                </select>
+              </div>
+            </div>
+            <button class="primary section-gap-sm" type="submit">Add schedule</button>
+            <p id="schedStatus" role="status"></p>
+          </form>
+          <div id="scheduleList" class="section-gap-sm"></div>
+        </div>
+
+        <div id="admSessions" class="panel section-gap-sm" hidden>
+          <div class="row">
+            <h2>Active Enterprise Sessions</h2>
+            <button id="sessRefreshBtn" class="link" type="button">Refresh</button>
+          </div>
+          <p class="muted-note">Revoke active OIDC or enterprise sessions immediately.</p>
+          <div class="table-wrapper" tabindex="0" role="region" aria-label="Active sessions">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Actor</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Provider</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody id="sessionRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace (default landing view) -->
       <div class="grid" id="desk">
         <form id="config" class="panel">
           <div class="row">
@@ -158,25 +504,23 @@
             </fieldset>
             <div class="pair">
               <div>
-                <label for="users">Virtual users</label
-                ><input type="number" id="users" min="1" max="12" required />
+                <label for="users">Virtual users</label>
+                <input type="number" id="users" min="1" max="12" required />
               </div>
               <div>
-                <label for="duration">Duration (s)</label
-                ><input id="duration" type="number" min="2" max="60" required />
+                <label for="duration">Duration (s)</label>
+                <input id="duration" type="number" min="2" max="60" required />
               </div>
             </div>
             <label class="row" for="think">Think time <output id="thinkLabel"></output></label>
             <input type="range" min="100" max="3000" step="50" id="think" />
             <hr />
             <label class="toggle">Browse pages<input id="browse" type="checkbox" role="switch" /></label>
-            <label class="toggle"
-              >Load page assets<input id="assets" type="checkbox" role="switch"
-            /></label>
+            <label class="toggle">Load page assets<input id="assets" type="checkbox" role="switch" /></label>
             <details id="advanced">
               <summary>Request &amp; pass criteria</summary>
-              <label for="method">HTTP method</label
-              ><select id="method">
+              <label for="method">HTTP method</label>
+              <select id="method">
                 <option>GET</option>
                 <option>POST</option>
                 <option>PUT</option>
@@ -185,12 +529,12 @@
               </select>
               <div class="pair">
                 <div>
-                  <label for="budget">P95 limit (ms)</label
-                  ><input type="number" min="1" max="2000" id="budget" required />
+                  <label for="budget">P95 limit (ms)</label>
+                  <input type="number" min="1" max="2000" id="budget" required />
                 </div>
                 <div>
-                  <label for="tolerance">Error limit (%)</label
-                  ><input type="number" min="0" max="100" id="tolerance" required />
+                  <label for="tolerance">Error limit (%)</label>
+                  <input type="number" min="0" max="100" id="tolerance" required />
                 </div>
               </div>
             </details>
@@ -205,8 +549,8 @@
             <div class="row plotinfo"><span id="series"></span><span id="clock"></span></div>
             <svg id="chart" role="img" aria-label="Planned virtual users over time"></svg>
             <div class="row" id="chartFoot">
-              <span id="note"></span
-              ><select id="view" aria-label="Chart metric" hidden>
+              <span id="note"></span>
+              <select id="view" aria-label="Chart metric" hidden>
                 <option value="rate">Requests / s</option>
                 <option value="latency">P95 latency</option>
                 <option value="users">User plan</option>
@@ -221,27 +565,30 @@
           </div>
           <div class="panel detail">
             <div class="tabs">
-              <button id="overview" aria-pressed="true">Overview</button
-              ><button id="requests" aria-pressed="false">Request log</button><span id="verdict"></span>
+              <button id="overview" aria-pressed="true">Overview</button>
+              <button id="requests" aria-pressed="false">Request log</button>
+              <button id="distribution" aria-pressed="false">Distribution</button>
+              <span id="verdict"></span>
             </div>
             <div id="summary"></div>
             <div id="log" hidden>
               <table>
                 <thead>
                   <tr>
-                    <th>Time</th>
-                    <th>Path</th>
-                    <th>Status</th>
-                    <th>Latency</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Path</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Latency</th>
                   </tr>
                 </thead>
                 <tbody id="rows"></tbody>
               </table>
             </div>
+            <div id="distPanel" class="dist-panel" hidden></div>
           </div>
         </section>
       </div>
-      <footer>Beyond Cloud Technology <span>Load Lab / v2.2.0</span></footer>
+      <footer>Beyond Cloud Technology <span>Load Lab / v2.3.0</span></footer>
     </main>
     <dialog id="registry" aria-labelledby="registryTitle">
       <div class="row">

@@ -1,10 +1,21 @@
 import { defaults, patterns, targets, usersAt, validate } from './model.js';
-import { readObservation, modelVisits } from './insights.js';
+import { readObservation, readWaterfall, analyzeObservationBottlenecks, modelVisits } from './insights.js';
+import {
+  buildTrend,
+  classifyProvenance,
+  generateRecommendations,
+  latencyHistogram,
+  pathBreakdown,
+} from './analytics.js';
+
 const $ = (id) => document.getElementById(id);
-const text = (id, value) => ($(id).textContent = value);
+const text = (id, value) => {
+  const el = $(id);
+  if (el) el.textContent = value;
+};
 function element(tag, value) {
   const node = document.createElement(tag);
-  node.textContent = value;
+  if (value !== undefined) node.textContent = value;
   return node;
 }
 function message(value = '') {
@@ -38,17 +49,21 @@ const countLabel = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const latency = (n) => (n == null ? '—' : n + ' ms');
 const amount = (n) =>
   n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+
 let run = null,
   online = false,
   busy = false,
-  historyOpen = false,
-  siteOpen = false,
+  activePage = 'workspace',
   pinned = false,
   currentRun = null,
   lastId,
   revision = 0,
-  localPort = null;
+  localPort = null,
+  cachedReports = [],
+  cachedPromText = '',
+  activeOrg = null;
 let preview = defaults;
+
 const paths = {
   steady: 'M1 10H29',
   ramp: 'M1 17H8V13H15V9H22V5H29',
@@ -57,15 +72,20 @@ const paths = {
 };
 for (const [id, label] of Object.entries(patterns)) {
   const wrapper = document.createElement('label');
-  wrapper.innerHTML =
-    '<input type="radio" name="pattern" value="' +
-    id +
-    '"><svg viewBox="0 0 30 20" aria-hidden="true"><path d="' +
-    paths[id] +
-    '"/></svg>' +
-    label;
+  const input = document.createElement('input');
+  input.type = 'radio';
+  input.name = 'pattern';
+  input.value = id;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 30 20');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', paths[id]);
+  svg.append(path);
+  wrapper.append(input, svg, label);
   $('patterns').append(wrapper);
 }
+
 function config() {
   const c = {};
   for (const key of Object.keys(defaults)) {
@@ -192,7 +212,6 @@ function draw() {
       v +
       's</text>';
   }
-  // Never draw through an interval with no latency samples.
   let segment = [];
   function plotSegment() {
     if (!segment.length) return;
@@ -243,6 +262,81 @@ function draw() {
 }
 new ResizeObserver(() => requestAnimationFrame(draw)).observe($('chart'));
 $('view').onchange = draw;
+
+function renderDistribution() {
+  const host = $('distPanel');
+  if (!run?.samples?.length) {
+    host.replaceChildren(element('p', 'Run or open a test report to inspect latency distribution and endpoint metrics.'));
+    return;
+  }
+  const prov = classifyProvenance(run);
+  const hist = latencyHistogram(run.samples);
+  const maxCount = Math.max(1, ...hist.map((b) => b.count));
+  const nodes = [];
+
+  const provLine = element('p', prov.label + ' — ' + prov.warning);
+  provLine.className = 'muted-note';
+  nodes.push(provLine);
+
+  const histTitle = element('h3', 'Response Time Distribution');
+  histTitle.className = 'section-gap-sm';
+  nodes.push(histTitle);
+  for (const b of hist) {
+    const row = element('div', '');
+    row.className = 'bar-row';
+    const track = element('div', '');
+    track.className = 'bar-track';
+    const fillEl = element('div', '');
+    fillEl.className = 'bar-fill';
+    fillEl.style.width = Math.round((b.count * 100) / maxCount) + '%';
+    track.append(fillEl);
+    row.append(element('span', b.label), track, element('span', `${b.count} (${b.pct}%)`));
+    nodes.push(row);
+  }
+
+  const pathsData = pathBreakdown(run.samples);
+  if (pathsData.length) {
+    const pathTitle = element('h3', 'Endpoint Breakdown');
+    pathTitle.className = 'section-gap-sm';
+    nodes.push(pathTitle);
+    const wrap = element('div', '');
+    wrap.className = 'table-wrapper';
+    const table = element('table', '');
+    const thead = element('thead', '');
+    const hr = element('tr', '');
+    for (const h of ['Path', 'Count', 'OK', 'Failed', 'Avg', 'P95']) {
+      const th = element('th', h);
+      th.scope = 'col';
+      hr.append(th);
+    }
+    thead.append(hr);
+    const tbody = element('tbody', '');
+    for (const p of pathsData) {
+      const tr = element('tr', '');
+      for (const v of [p.path, p.count, p.ok, p.failed, latency(p.avg), latency(p.p95)]) {
+        tr.append(element('td', v));
+      }
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    wrap.append(table);
+    nodes.push(wrap);
+  }
+
+  const recs = generateRecommendations(run);
+  if (recs.length) {
+    const recTitle = element('h3', 'Recommendations');
+    recTitle.className = 'section-gap-sm';
+    nodes.push(recTitle);
+    const ul = element('ul', '');
+    ul.className = 'plain-list';
+    for (const r of recs) {
+      ul.append(element('li', `[${r.severity.toUpperCase()}] ${r.title}: ${r.evidence} ${r.action}`));
+    }
+    nodes.push(ul);
+  }
+  host.replaceChildren(...nodes);
+}
 
 function summary() {
   const m = run?.metrics,
@@ -312,38 +406,42 @@ function summary() {
     td.colSpan = 4;
     td.textContent = 'No requests yet.';
   }
+  renderDistribution();
 }
+
+const isOperator = () => ['operator', 'project_admin', 'org_admin'].includes(identity?.role);
+
 function controls() {
   const active = live(run);
-  const operator = identity?.role === 'operator';
+  const operator = isOperator();
+  const isDesk = activePage === 'workspace';
   $('sites').disabled = busy;
-  $('pause').hidden = $('stop').hidden = !active || !operator || siteOpen || historyOpen;
+  $('pause').hidden = $('stop').hidden = !active || !operator || !isDesk;
   $('settings').disabled = !!run || busy;
-  $('start').hidden = !!run || historyOpen || siteOpen || !operator;
+  $('start').hidden = !!run || !isDesk || !operator;
   $('start').disabled = !online || busy;
   $('presets').disabled = !!run || busy;
-  $('reset').hidden = !run || active || historyOpen || siteOpen;
-  $('export').hidden = !run || active || historyOpen || siteOpen;
+  $('reset').hidden = !run || active || !isDesk;
+  $('export').hidden = !run || active || !isDesk;
 
   $('pause').disabled = $('stop').disabled = busy || !online || run?.state === 'stopping';
   text('pause', run?.state === 'paused' ? 'Resume' : 'Pause');
   $('history').disabled = busy || !online;
-  text('workspace', live(currentRun) && (historyOpen || pinned || siteOpen) ? 'Live run' : 'Workspace');
+  text('workspace', live(currentRun) && (!isDesk || pinned) ? 'Live run' : 'Workspace');
   text('reset', live(currentRun) ? 'View live run' : operator ? 'New test' : 'Workspace');
   $('desk').classList.toggle('live', !!run);
-  text(
-    'title',
-    siteOpen
-      ? 'Site analysis'
-      : historyOpen
-        ? 'Run history'
-        : active
-          ? 'Test in progress'
-          : run
-            ? 'Test report'
-            : 'Test workspace',
-  );
+  const titles = {
+    workspace: active ? 'Test in progress' : run ? 'Test report' : 'Test workspace',
+    sites: 'Site analysis',
+    history: 'Run history',
+    overview: 'Executive overview',
+    compare: 'Release comparisons',
+    monitoring: 'Monitoring & observability',
+    admin: 'Enterprise administration',
+  };
+  text('title', titles[activePage] || 'Test workspace');
 }
+
 function render(next) {
   const changed = run?.id !== next?.id;
   run = next;
@@ -370,43 +468,65 @@ function render(next) {
   draw();
   summary();
 }
-for (const id of ['overview', 'requests'])
+
+for (const id of ['overview', 'requests', 'distribution']) {
   $(id).onclick = () => {
-    for (const k of ['overview', 'requests']) $(k).setAttribute('aria-pressed', String(id === k));
+    for (const k of ['overview', 'requests', 'distribution']) {
+      $(k).setAttribute('aria-pressed', String(id === k));
+    }
     $('summary').hidden = id !== 'overview';
     $('log').hidden = id !== 'requests';
+    $('distPanel').hidden = id !== 'distribution';
   };
-async function api(path, body) {
+}
+
+async function api(path, body, { method, raw = false } = {}) {
+  const verb = method || (body ? 'POST' : 'GET');
+  const headers = { authorization: 'Bearer ' + token };
+  if (verb !== 'GET') headers['X-Load-Lab'] = 'dashboard';
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch('/api/' + path, {
-    headers: { authorization: 'Bearer ' + token },
-    signal: AbortSignal.timeout(3500),
-    ...(body
-      ? {
-          method: 'POST',
-          headers: {
-            authorization: 'Bearer ' + token,
-            'Content-Type': 'application/json',
-            'X-Load-Lab': 'dashboard',
-          },
-          body: JSON.stringify(body),
-        }
-      : {}),
+    method: verb,
+    headers,
+    signal: AbortSignal.timeout(5000),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
+  if (res.status === 401) {
+    signOut('Access key rejected. Check your credential or request a fresh token.');
+    throw Error('Unauthorized.');
+  }
+  if (raw) {
+    const content = await res.text();
+    if (!res.ok) throw Error(content || 'Request failed.');
+    return content;
+  }
   const data = await res.json();
-  if (res.status === 401) signOut('Access key rejected. Check your credential or request a fresh token.');
-  if (!res.ok) throw Error(data.error);
+  if (!res.ok) throw Error(data.error || 'Request failed.');
   return data;
 }
-function page(history, site = false) {
-  siteOpen = site;
-  $('analysis').hidden = !site;
-  historyOpen = history;
-  $('desk').hidden = history || site;
-  $('past').hidden = !history;
-  for (const id of ['history', 'workspace', 'sites']) $(id).removeAttribute('aria-current');
-  $(site ? 'sites' : history ? 'history' : 'workspace').setAttribute('aria-current', 'page');
+
+const navMap = {
+  workspace: ['workspace', 'desk'],
+  sites: ['sites', 'analysis'],
+  history: ['history', 'past'],
+  overview: ['navOverview', 'overviewPage'],
+  compare: ['navCompare', 'comparePage'],
+  monitoring: ['navMonitoring', 'monitoringPage'],
+  admin: ['navAdmin', 'adminPage'],
+};
+
+function navigate(name) {
+  activePage = name;
+  for (const [key, [btnId, secId]] of Object.entries(navMap)) {
+    $(secId).hidden = key !== name;
+    if (key === name) {
+      $(btnId).setAttribute('aria-current', 'page');
+      $(btnId).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    } else $(btnId).removeAttribute('aria-current');
+  }
   controls();
 }
+
 async function poll() {
   const ticket = revision;
   try {
@@ -417,7 +537,7 @@ async function poll() {
     identity = data.identity;
     $('gate').hidden = true;
     document.querySelector('header').hidden = document.querySelector('main').hidden = false;
-    text('account', identity.role === 'operator' ? 'Operator' : 'Viewer');
+    text('account', isOperator() ? 'Operator' : identity.role[0].toUpperCase() + identity.role.slice(1));
     if (!data.storage)
       message('Report storage is unavailable. Stop the run and export any current report.');
     online = true;
@@ -446,6 +566,7 @@ async function poll() {
     if (token) timer = setTimeout(poll, live(run) ? 400 : 1800);
   }
 }
+
 async function action(name) {
   if (busy) return;
   revision++;
@@ -478,23 +599,68 @@ $('reset').onclick = () => {
   lastId = currentRun?.id;
   render(live(currentRun) ? currentRun : null);
 };
+
+// Navigation bindings
 $('workspace').onclick = () => {
   if (pinned) {
     pinned = false;
     lastId = currentRun?.id;
     render(currentRun);
   }
-  page(false);
+  navigate('workspace');
   draw();
 };
-$('history').onclick = async () => {
-  page(true);
+$('sites').onclick = () => navigate('sites');
+$('history').onclick = () => {
+  navigate('history');
+  loadHistory();
+};
+$('navOverview').onclick = () => {
+  navigate('overview');
+  loadOverview();
+};
+$('navCompare').onclick = () => {
+  navigate('compare');
+  loadCompareOptions();
+};
+$('navMonitoring').onclick = () => {
+  navigate('monitoring');
+  loadMonitoring();
+};
+$('navAdmin').onclick = () => {
+  navigate('admin');
+  loadAdmin();
+};
+$('qaRunTest').onclick = () => $('workspace').click();
+$('qaCompare').onclick = () => $('navCompare').click();
+$('qaMonitor').onclick = () => $('navMonitoring').click();
+$('qaAdmin').onclick = () => $('navAdmin').click();
+
+// ---------------- Run History + Metadata ----------------
+async function loadHistory() {
   text('runs', 'Loading…');
+  $('reportMetaPanel').hidden = true;
   try {
-    const records = await api('history');
-    text('runs', records.length ? '' : 'No saved reports yet.');
-    for (const r of records) {
-      const b = element('button', targets[r.config.target] + ' · ' + patterns[r.config.pattern]);
+    const q = $('historySearch').value.trim();
+    const pass = $('historyFilterPass').value;
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (pass) params.set('pass', pass);
+    const items = await api('reports' + (params.toString() ? '?' + params.toString() : ''));
+    cachedReports = items;
+    $('runs').replaceChildren();
+    if (!items.length) {
+      text('runs', 'No saved reports yet.');
+      return;
+    }
+    for (const { report: r, meta } of items) {
+      const label =
+        targets[r.config.target] +
+        ' · ' +
+        patterns[r.config.pattern] +
+        (meta?.releaseTag ? ' · ' + meta.releaseTag : '') +
+        (meta?.isBaseline ? ' [Baseline]' : '');
+      const b = element('button', label);
       b.append(
         element('span', new Date(r.started).toLocaleString()),
         element(
@@ -505,16 +671,491 @@ $('history').onclick = async () => {
         ),
       );
       b.onclick = () => {
-        page(false);
+        navigate('workspace');
         pinned = true;
         render(r);
       };
       $('runs').append(b);
     }
+    if (isOperator() && items.length) {
+      const first = items[0];
+      $('metaReportId').value = first.report.id;
+      $('metaReleaseTag').value = first.meta?.releaseTag || '';
+      $('metaTags').value = (first.meta?.tags || []).join(', ');
+      $('metaNotes').value = first.meta?.notes || '';
+      $('metaBaseline').checked = Boolean(first.meta?.isBaseline);
+      $('reportMetaPanel').hidden = false;
+    }
   } catch (err) {
     text('runs', err.message);
   }
+}
+$('historyRefresh').onclick = loadHistory;
+$('historySearch').oninput = () => loadHistory();
+$('historyFilterPass').onchange = () => loadHistory();
+$('reportMetaForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const id = $('metaReportId').value;
+  if (!id) return;
+  try {
+    const tags = $('metaTags').value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await api('reports/' + id + '/meta', {
+      releaseTag: $('metaReleaseTag').value.trim(),
+      tags,
+      notes: $('metaNotes').value.trim(),
+      isBaseline: $('metaBaseline').checked,
+    });
+    text('metaStatus', 'Metadata saved.');
+    loadHistory();
+  } catch (err) {
+    text('metaStatus', err.message);
+  }
 };
+$('metaDelete').onclick = async () => {
+  const id = $('metaReportId').value;
+  if (!id || !confirm('Delete this report permanently?')) return;
+  try {
+    await api('reports/' + id, undefined, { method: 'DELETE' });
+    text('metaStatus', 'Report deleted.');
+    loadHistory();
+  } catch (err) {
+    text('metaStatus', err.message);
+  }
+};
+
+// ---------------- Overview ----------------
+async function loadOverview() {
+  try {
+    const [items, orgs, projects, health] = await Promise.all([
+      api('reports'),
+      api('orgs'),
+      api('projects'),
+      fetch('/ready').then((r) => r.json()).catch(() => ({ status: 'unknown' })),
+    ]);
+    cachedReports = items;
+    activeOrg = orgs[0] ?? null;
+    text('ovTotalRuns', items.length);
+    text('ovOrgLabel', activeOrg?.name || 'Default Organisation');
+    const completed = items.filter(({ report }) => report.metrics?.pass != null);
+    const passed = completed.filter(({ report }) => report.metrics.pass === true).length;
+    text('ovPassRate', completed.length ? Math.round((passed * 100) / completed.length) + '%' : '—');
+    const p95s = completed
+      .map(({ report }) => report.metrics.p95)
+      .filter((v) => v != null)
+      .sort((a, b) => a - b);
+    text('ovMedianP95', p95s.length ? p95s[Math.floor(p95s.length / 2)] + ' ms' : '—');
+    text('ovStorage', health.status === 'ready' ? 'Healthy' : 'Degraded');
+    text('ovSchema', 'Schema v' + (health.schemaVersion ?? 2));
+
+    $('ovProjects').replaceChildren(
+      ...projects.map((p) => {
+        const card = element('div', '');
+        card.className = 'item-card';
+        card.append(
+          element('strong', p.name),
+          element('small', `Slug: ${p.slug} · P95 SLO: ${p.slo?.p95Ms ?? 500} ms · Err ≤ ${p.slo?.errorRatePct ?? 1}%`),
+        );
+        return card;
+      }),
+    );
+    drawTrendChart(buildTrend(items));
+  } catch (err) {
+    text('trendEmpty', err.message);
+  }
+}
+$('ovRefresh').onclick = loadOverview;
+
+function drawTrendChart(trend) {
+  const svg = $('trendChart');
+  const empty = $('trendEmpty');
+  if (trend.length < 2) {
+    svg.replaceChildren();
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+  const w = Math.max(300, svg.clientWidth || 680);
+  const h = 190;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const left = 44,
+    right = w - 20,
+    top = 18,
+    bottom = h - 28;
+  const max = Math.max(50, ...trend.flatMap((t) => [t.p50 || 0, t.p95 || 0, t.p99 || 0]));
+  const x = (i) => left + ((right - left) * i) / (trend.length - 1);
+  const y = (v) => bottom - ((bottom - top) * (v || 0)) / max;
+
+  const lineOf = (key, color) => {
+    const pts = trend.map((t, i) => `${x(i).toFixed(1)},${y(t[key]).toFixed(1)}`).join(' ');
+    return `<polyline fill="none" stroke="${color}" stroke-width="2.4" points="${pts}" />`;
+  };
+  let html = '';
+  for (let i = 0; i <= 3; i++) {
+    const v = Math.round((max * i) / 3);
+    const py = y(v);
+    html += `<line x1="${left}" y1="${py}" x2="${right}" y2="${py}" stroke="var(--line)" stroke-dasharray="3 4"/>`;
+    html += `<text x="${left - 8}" y="${py + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v}</text>`;
+  }
+  html += lineOf('p99', '#d97706') + lineOf('p95', '#00856b') + lineOf('p50', '#359cfa');
+  html += `<text x="${left}" y="${h - 6}" font-size="11" fill="var(--muted)">Oldest</text>`;
+  html += `<text x="${right}" y="${h - 6}" text-anchor="end" font-size="11" fill="var(--muted)">Latest</text>`;
+  svg.innerHTML = html;
+}
+
+// ---------------- Compare ----------------
+async function loadCompareOptions() {
+  text('compareError', '');
+  try {
+    const items = await api('reports');
+    cachedReports = items;
+    const opts = (sel) => {
+      sel.replaceChildren();
+      for (const { report, meta } of items) {
+        const opt = element(
+          'option',
+          `${targets[report.config.target]} · ${patterns[report.config.pattern]} · ${meta?.releaseTag || report.id.slice(0, 8)}${meta?.isBaseline ? ' [Baseline]' : ''}`,
+        );
+        opt.value = report.id;
+        sel.append(opt);
+      }
+    };
+    opts($('compareBaseline'));
+    opts($('compareCandidate'));
+    if (items.length >= 2) {
+      const baseIdx = items.findIndex(({ meta }) => meta?.isBaseline);
+      $('compareBaseline').selectedIndex = baseIdx >= 0 ? baseIdx : 1;
+      $('compareCandidate').selectedIndex = 0;
+    }
+  } catch (err) {
+    text('compareError', err.message);
+  }
+}
+$('runCompareBtn').onclick = async () => {
+  text('compareError', '');
+  const baseId = $('compareBaseline').value;
+  const candId = $('compareCandidate').value;
+  if (!baseId || !candId) {
+    text('compareError', 'Select two saved reports to compare.');
+    return;
+  }
+  try {
+    const res = await api(`reports/compare?baseline=${encodeURIComponent(baseId)}&candidate=${encodeURIComponent(candId)}`);
+    $('compareResult').hidden = false;
+    const badge = $('compareVerdictBadge');
+    badge.textContent = res.verdict[0].toUpperCase() + res.verdict.slice(1);
+    badge.className =
+      'pill ' + (res.verdict === 'regression' ? 'bad' : res.verdict === 'warning' ? 'warn' : '');
+    $('compareReasons').replaceChildren(...res.reasons.map((r) => element('li', r)));
+    const rows = [
+      ['P50 latency (ms)', res.metrics.p50],
+      ['P95 latency (ms)', res.metrics.p95],
+      ['P99 latency (ms)', res.metrics.p99],
+      ['Average latency (ms)', res.metrics.avg],
+      ['Throughput (req/s)', res.metrics.rps],
+      ['Error rate (%)', res.metrics.errorRatePct],
+      ['Availability (%)', res.metrics.availabilityPct],
+    ];
+    $('compareRows').replaceChildren(
+      ...rows.map(([label, d]) => {
+        const tr = element('tr', '');
+        for (const v of [
+          label,
+          d.baseline ?? '—',
+          d.candidate ?? '—',
+          d.delta != null ? (d.delta > 0 ? '+' + d.delta : d.delta) : '—',
+          d.pct != null ? (d.pct > 0 ? '+' + d.pct + '%' : d.pct + '%') : '—',
+        ]) {
+          tr.append(element('td', v));
+        }
+        return tr;
+      }),
+    );
+  } catch (err) {
+    text('compareError', err.message);
+  }
+};
+
+// ---------------- Monitoring & Telemetry ----------------
+async function loadMonitoring() {
+  try {
+    const items = await api('reports');
+    $('telRunId').replaceChildren(element('option', 'No specific run'));
+    $('telRunId').options[0].value = '';
+    for (const { report } of items) {
+      const opt = element('option', `${targets[report.config.target]} · ${report.id.slice(0, 8)}`);
+      opt.value = report.id;
+      $('telRunId').append(opt);
+    }
+    const telemetry = await api('telemetry');
+    $('telList').replaceChildren(
+      ...telemetry.map((t) => {
+        const card = element('div', '');
+        card.className = 'item-card';
+        card.append(
+          element('strong', `${t.source} (${t.summary.count} samples)`),
+          element('small', `Peak CPU: ${t.summary.maxCpuPct ?? '—'}% · Peak Mem: ${t.summary.maxMemoryPct ?? '—'}% · Max DB: ${t.summary.maxDbLatencyMs ?? '—'} ms`),
+          element('small', t.summary.findings.join(' ')),
+        );
+        return card;
+      }),
+    );
+  } catch {}
+  if (!isOperator()) {
+    text('promPreview', 'Operator access required to inspect operational metrics and traces.');
+    return;
+  }
+  try {
+    const [m, prom, traces] = await Promise.all([
+      api('metrics'),
+      api('metrics/prometheus', undefined, { raw: true }),
+      api('telemetry/traces?limit=20'),
+    ]);
+    cachedPromText = prom;
+    text('monUptime', m.uptimeSeconds + ' s');
+    text('monLoop', m.runtime?.eventLoopDelayMs ? m.runtime.eventLoopDelayMs.p99 + ' ms' : '—');
+    text('monMemory', m.runtime?.memory ? amount(m.runtime.memory.rssBytes) : '—');
+    text('monHeap', m.runtime?.memory ? 'Heap ' + amount(m.runtime.memory.heapUsedBytes) : '');
+    text('monApiP95', m.runtime?.http?.latencyP95Ms != null ? m.runtime.http.latencyP95Ms + ' ms' : '—');
+    text('monDenied', m.deniedCredentials + ' denied');
+    text('promPreview', prom);
+    $('traceRows').replaceChildren(
+      ...traces.map((s) => {
+        const tr = element('tr', '');
+        for (const v of [s.name, s.status, s.durationMs + ' ms', s.traceId.slice(0, 12)]) {
+          tr.append(element('td', v));
+        }
+        return tr;
+      }),
+    );
+  } catch (err) {
+    text('promPreview', err.message);
+  }
+}
+$('monRefresh').onclick = loadMonitoring;
+$('monDownloadProm').onclick = () => {
+  if (!cachedPromText) return;
+  downloadBlob(cachedPromText, 'load-lab.prom', 'text/plain');
+};
+$('telemetryForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('telemetry', {
+      source: $('telSource').value.trim(),
+      format: $('telFormat').value,
+      runId: $('telRunId').value || null,
+      data: $('telData').value,
+    });
+    text('telStatus', 'Server telemetry imported and correlated.');
+    $('telData').value = '';
+    loadMonitoring();
+  } catch (err) {
+    text('telStatus', err.message);
+  }
+};
+
+// ---------------- Admin ----------------
+const admTabs = {
+  admTabOrgs: 'admOrgs',
+  admTabAudit: 'admAudit',
+  admTabSchedules: 'admSchedules',
+  admTabSessions: 'admSessions',
+};
+for (const [tabId, panelId] of Object.entries(admTabs)) {
+  $(tabId).onclick = () => {
+    for (const [t, p] of Object.entries(admTabs)) {
+      $(t).setAttribute('aria-selected', String(t === tabId));
+      $(p).hidden = p !== panelId;
+    }
+    if (panelId === 'admAudit') loadAudit();
+    if (panelId === 'admSchedules') loadSchedules();
+    if (panelId === 'admSessions') loadSessions();
+  };
+}
+async function loadAdmin() {
+  try {
+    const [orgs, projects] = await Promise.all([api('orgs'), api('projects')]);
+    activeOrg = orgs[0] ?? null;
+    if (activeOrg) {
+      $('orgName').value = activeOrg.name || '';
+      $('orgDisplayName').value = activeOrg.branding?.displayName || '';
+      $('orgPrimaryColor').value = activeOrg.branding?.primaryColor || '#006c56';
+      $('orgFooterNote').value = activeOrg.branding?.footerNote || '';
+    }
+    $('projectList').replaceChildren(
+      ...projects.map((p) => {
+        const card = element('div', '');
+        card.className = 'item-card';
+        card.append(
+          element('strong', p.name),
+          element('small', `${p.slug} · P95 SLO ${p.slo?.p95Ms ?? 500} ms`),
+        );
+        return card;
+      }),
+    );
+  } catch (err) {
+    text('orgStatus', err.message);
+  }
+}
+$('orgSettingsForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!activeOrg) return;
+  try {
+    await api(
+      'orgs/' + activeOrg.id,
+      {
+        name: $('orgName').value.trim(),
+        branding: {
+          displayName: $('orgDisplayName').value.trim(),
+          primaryColor: $('orgPrimaryColor').value.trim(),
+          footerNote: $('orgFooterNote').value.trim(),
+        },
+      },
+      { method: 'PUT' },
+    );
+    text('orgStatus', 'Organisation settings updated.');
+    loadAdmin();
+  } catch (err) {
+    text('orgStatus', err.message);
+  }
+};
+$('projectCreateForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('projects', {
+      slug: $('projSlug').value.trim(),
+      name: $('projName').value.trim(),
+      slo: { p95Ms: $('projP95').valueAsNumber || 500, errorRatePct: 1, availabilityPct: 99 },
+    });
+    text('projStatus', 'Project created.');
+    $('projSlug').value = $('projName').value = '';
+    loadAdmin();
+  } catch (err) {
+    text('projStatus', err.message);
+  }
+};
+async function loadAudit() {
+  if (!isOperator()) {
+    $('auditRows').replaceChildren();
+    text('integrityResult', 'Operator access required to inspect audit records.');
+    return;
+  }
+  try {
+    const action = $('auditSearchAction').value.trim();
+    const rows = await api('audit' + (action ? '?action=' + encodeURIComponent(action) : ''));
+    $('auditRows').replaceChildren(
+      ...rows.slice(0, 100).map((r) => {
+        const tr = element('tr', '');
+        for (const v of [r.id, r.at, r.actor, r.action, r.runId || '—']) tr.append(element('td', v));
+        return tr;
+      }),
+    );
+  } catch (err) {
+    text('integrityResult', err.message);
+  }
+}
+$('auditRefreshBtn').onclick = loadAudit;
+$('verifyIntegrityBtn').onclick = async () => {
+  try {
+    const res = await api('audit/verify');
+    text(
+      'integrityResult',
+      `${res.ok ? 'Integrity OK' : 'INTEGRITY FAILED'} · Sealed: ${res.sealed ? 'Yes' : 'No (local plaintext)'} · ${res.auditCount} audit rows checked.`,
+    );
+  } catch (err) {
+    text('integrityResult', err.message);
+  }
+};
+$('admExportAudit').onclick = async () => {
+  try {
+    downloadJson(await api('audit'), 'load-lab-audit.json');
+  } catch (err) {
+    text('integrityResult', err.message);
+  }
+};
+async function loadSchedules() {
+  try {
+    const items = await api('schedules');
+    $('scheduleList').replaceChildren(
+      ...items.map((s) => {
+        const card = element('div', '');
+        card.className = 'item-card';
+        const row = element('div', '');
+        row.className = 'row';
+        row.append(element('strong', s.name), element('span', `${s.cadence} · ${s.format.toUpperCase()}`));
+        const acts = element('div', '');
+        acts.className = 'actions section-gap-sm';
+        if (isOperator()) {
+          const trigger = element('button', 'Run now');
+          trigger.onclick = async () => {
+            await api(`schedules/${s.id}/run`, {});
+            loadSchedules();
+          };
+          const del = element('button', 'Delete');
+          del.onclick = async () => {
+            await api(`schedules/${s.id}`, undefined, { method: 'DELETE' });
+            loadSchedules();
+          };
+          acts.append(trigger, del);
+        }
+        card.append(row, element('small', `Next: ${s.nextRunAt || 'Disabled'} · Last: ${s.lastRunAt || 'Never'}`), acts);
+        return card;
+      }),
+    );
+    if (!items.length) $('scheduleList').replaceChildren(element('p', 'No scheduled reports yet.'));
+  } catch (err) {
+    text('schedStatus', err.message);
+  }
+}
+$('scheduleCreateForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('schedules', {
+      name: $('schedName').value.trim(),
+      cadence: $('schedCadence').value,
+      format: $('schedFormat').value,
+    });
+    $('schedName').value = '';
+    text('schedStatus', 'Schedule created.');
+    loadSchedules();
+  } catch (err) {
+    text('schedStatus', err.message);
+  }
+};
+async function loadSessions() {
+  if (!isOperator()) {
+    $('sessionRows').replaceChildren();
+    return;
+  }
+  try {
+    const rows = await api('auth/sessions');
+    $('sessionRows').replaceChildren(
+      ...rows.map((s) => {
+        const tr = element('tr', '');
+        const status = s.revokedAt ? 'Revoked' : s.expiresAt <= Date.now() ? 'Expired' : 'Active';
+        for (const v of [s.actor, s.role, s.provider, new Date(s.expiresAt).toLocaleString(), status]) {
+          tr.append(element('td', v));
+        }
+        const td = element('td', '');
+        if (status === 'Active') {
+          const btn = element('button', 'Revoke');
+          btn.onclick = async () => {
+            await api(`auth/sessions/${s.id}/revoke`, {});
+            loadSessions();
+          };
+          td.append(btn);
+        }
+        tr.append(td);
+        return tr;
+      }),
+    );
+  } catch {}
+}
+$('sessRefreshBtn').onclick = loadSessions;
+
+// ---------------- Modals & Exports ----------------
 function dialog(title) {
   text('modalTitle', title);
   $('content').replaceChildren();
@@ -559,11 +1200,21 @@ $('help').onclick = () => {
     'The demo follows a fixed four-page journey. Assets add two requests per successful page. Other methods use disposable demo data.',
     'The engine allows 12 users and 20 request starts per second in total. Random uses a repeatable sequence. Pause lets pending requests settle.',
     'P95 is the time that 95% of completed requests took or beat. A test passes when P95 and the error rate both meet their limits.',
-    'The log shows the latest 100 samples. Export JSON for a full report or CSV for all request timings. The last 20 reports are saved on the server.',
-    'For an opted-in local application, see the setup instructions in README.md.',
+    'Export JSON for a full report, CSV for all request timings, or Executive HTML (print to PDF).',
+    'Use Overview, Compare, Monitoring, and Admin to analyse trends, regressions, telemetry, projects, and audit integrity.',
   ])
     $('content').append(element('p', line));
 };
+function downloadBlob(body, filename, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([body], { type: mime }));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function downloadJson(data, name) {
+  downloadBlob(JSON.stringify(data, null, 2), name, 'application/json');
+}
 $('export').onclick = () => {
   const report = run;
   dialog('Export report');
@@ -573,18 +1224,19 @@ $('export').onclick = () => {
       const body =
         type === 'json'
           ? JSON.stringify(report, null, 2)
-          : [
-              columns.join(','),
-              ...report.samples.map((s) => columns.map((k) => s[k] ?? '').join(',')),
-            ].join('\r\n');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(
-        new Blob([body], { type: type === 'json' ? 'application/json' : 'text/csv' }),
-      );
-      a.download = 'load-lab-' + report.id + '.' + type;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          : [columns.join(','), ...report.samples.map((s) => columns.map((k) => s[k] ?? '').join(','))].join(
+              '\r\n',
+            );
+      downloadBlob(body, 'load-lab-' + report.id + '.' + type, type === 'json' ? 'application/json' : 'text/csv');
     });
+  choice('Executive report · HTML / Print PDF', async () => {
+    try {
+      const html = await api('reports/' + report.id + '/executive', undefined, { raw: true });
+      downloadBlob(html, 'load-lab-executive-' + report.id + '.html', 'text/html');
+    } catch (err) {
+      message(err.message);
+    }
+  });
 };
 document.documentElement.classList.toggle('dark', read('lab-dark', false) === true);
 $('theme').onclick = () => save('lab-dark', document.documentElement.classList.toggle('dark'));
@@ -626,19 +1278,12 @@ $('login').onsubmit = async (e) => {
       sessionStorage.setItem('lab-access', token);
     } catch {}
 };
-function downloadJson(data, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 $('account').onclick = () => {
   dialog('Account');
   $('content').append(
     element('p', [identity.tenant, identity.name, identity.role].filter(Boolean).join(' · ')),
   );
-  if (identity.role === 'operator')
+  if (isOperator())
     choice('Download audit log', async () => {
       try {
         downloadJson(await api('audit'), 'load-lab-audit.json');
@@ -647,9 +1292,49 @@ $('account').onclick = () => {
       }
     });
   choice('Domain verification', openRegistry);
-  choice('Sign out', () => signOut());
+  choice('Sign out', async () => {
+    try {
+      if (identity?.sessionId) await api('auth/logout', {});
+    } catch {}
+    signOut();
+  });
 };
-$('sites').onclick = () => page(false, true);
+
+// ---------------- Site Analysis & Resource Waterfall ----------------
+function renderWaterfall(raw, observation) {
+  const wf = readWaterfall(raw);
+  const panel = $('waterfallPanel');
+  if (!wf.length) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const insights = analyzeObservationBottlenecks(observation);
+  $('bottleneckList').replaceChildren(
+    ...insights.map((ins) => {
+      const card = element('div', '');
+      card.className = 'item-card';
+      card.append(element('strong', ins.title), element('small', ins.detail));
+      return card;
+    }),
+  );
+  const totalMs = Math.max(observation.loadMs, ...wf.map((w) => w.startMs + w.durationMs), 1);
+  $('waterfallBars').replaceChildren(
+    ...wf.slice(0, 40).map((w) => {
+      const row = element('div', '');
+      row.className = 'wf-row';
+      const track = element('div', '');
+      track.className = 'bar-track';
+      const bar = element('div', '');
+      bar.className = 'wf-bar';
+      bar.style.left = Math.min(98, (w.startMs * 100) / totalMs).toFixed(1) + '%';
+      bar.style.width = Math.max(1.5, (w.durationMs * 100) / totalMs).toFixed(1) + '%';
+      track.append(bar);
+      row.append(element('span', `#${w.index} ${w.kind}`), track, element('span', w.durationMs + ' ms'));
+      return row;
+    }),
+  );
+}
 
 function refreshEstimate() {
   estimate = null;
@@ -745,6 +1430,7 @@ async function importCapture(file, sample = false) {
   const version = ++fileVersion;
   site = null;
   setEvidence(null);
+  $('waterfallPanel').hidden = true;
   refreshEstimate();
   text('fileError', '');
   text('observationKind', 'Single page visit');
@@ -757,7 +1443,6 @@ async function importCapture(file, sample = false) {
     const raw = sample ? await api('example') : JSON.parse(await file.text());
     if (version !== fileVersion) return;
     site = readObservation(raw);
-    // Compare locally. No imported hostname or capture is sent to the API.
     api('domains')
       .then((records) => {
         if (version === fileVersion) matchEvidence(records);
@@ -789,6 +1474,7 @@ async function importCapture(file, sample = false) {
         ' resources',
     );
     refreshEstimate();
+    renderWaterfall(raw, site);
     if (innerWidth <= 780) $('siteOrigin').closest('.plot').scrollIntoView({ block: 'start' });
   } catch (err) {
     if (version !== fileVersion) return;
@@ -815,6 +1501,8 @@ $('downloadSite').onclick = () => {
 fill(defaults);
 render(null);
 if (token) poll();
+
+// ---------------- Domain Registry (v2.2.0 preserved intact) ----------------
 let evidence = null;
 function setEvidence(record) {
   evidence = record;
@@ -842,7 +1530,7 @@ function matchEvidence(records) {
 let loadingDomains = false,
   refreshTimer;
 function openRegistry() {
-  $('issue').hidden = identity.role !== 'operator';
+  $('issue').hidden = !isOperator();
   $('hostname').value = site ? new URL(site.origin).hostname : '';
   $('records').replaceChildren();
   $('registry').showModal();

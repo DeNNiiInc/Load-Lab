@@ -1,8 +1,8 @@
 {
   "name": "stress-testing-tool",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
-  "description": "Bounded workload testing for isolated local websites",
+  "description": "Bounded workload testing and enterprise performance reporting for isolated local websites",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -12,7 +12,7 @@
     "start:managed": "node supervisor.js",
     "test": "node --test test/*.test.js",
     "test:soak": "node soak.mjs",
-    "test:e2e": "node e2e.mjs && node managed.mjs && node registry.mjs"
+    "test:e2e": "node e2e.mjs && node managed.mjs && node registry.mjs && node enterprise-e2e.mjs"
   },
   "devDependencies": {
     "playwright": "1.66.1"

@@ -1,0 +1,38 @@
+groups:
+  - name: load-lab-operational
+    rules:
+      - alert: LoadLabStorageDegraded
+        expr: loadlab_storage_healthy == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Load Lab SQLite storage is degraded
+          description: Check disk space, file permissions, and export any active report before restarting.
+
+      - alert: LoadLabEventLoopStall
+        expr: loadlab_event_loop_delay_p99_ms > 150
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Load Lab event-loop P99 delay exceeded 150 ms
+          description: Investigate host CPU contention or blocking I/O.
+
+      - alert: LoadLabDeniedCredentialSpike
+        expr: increase(loadlab_denied_credentials_total[5m]) > 15
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Elevated rejected credential attempts
+          description: Check for expired tokens, misconfigured clients, or unauthorized probes.
+
+      - alert: LoadLabApiServerErrors
+        expr: increase(loadlab_http_errors_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Elevated HTTP 5xx errors from Load Lab API
+          description: Inspect structured JSON logs and trace spans.

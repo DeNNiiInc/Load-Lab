@@ -85,3 +85,16 @@ Backup uses a temporary SQLite copy in the protected source directory and encryp
 Qualify your identity provider and revocation process, host and storage separation, DNS trust, off-host immutable log retention, protected backups, service alerts and recovery objectives on your own infrastructure. Obtain independent operations and privacy reviews. Reconcile the upstream MIT package metadata and GPLv3 LICENSE before redistribution.
 
 This is a single-host service. No multi-host failover, live corporate provider integration or public-site capacity has been validated.
+
+
+## Related v2.3.0 Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — module map and trust boundaries
+- [CONFIGURATION.md](CONFIGURATION.md) — environment variables and policy schema
+- [AUTHENTICATION.md](AUTHENTICATION.md) — OIDC, Entra ID, sessions, and service identities
+- [DATABASE.md](DATABASE.md) — SQLite migrations and PostgreSQL target schema
+- [BACKUP-RESTORE.md](BACKUP-RESTORE.md) — encrypted JWE snapshots and verification CLI
+- [MONITORING.md](MONITORING.md) — `/ready`, Prometheus, Grafana, OTel, and telemetry correlation
+- [API.md](API.md) — complete REST API reference
+- [SECURITY.md](SECURITY.md) — security model and safeguards
+- [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) — implemented vs tested vs production-qualified matrix
