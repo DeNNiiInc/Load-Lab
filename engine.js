@@ -70,10 +70,19 @@ function request(port, path, config, seq, signal, probe = false) {
         res.on('end', () => finish(res.statusCode));
       },
     );
-    const timeout = setTimeout(() => {
-      finish('timeout');
-      req.destroy();
-    }, 1000);
+    let timeout;
+    const armTimeout = (delayMs) => {
+      timeout = setTimeout(() => {
+        const remaining = 1000 - (performance.now() - start);
+        if (remaining > 0) {
+          armTimeout(Math.ceil(remaining));
+          return;
+        }
+        finish('timeout');
+        req.destroy();
+      }, delayMs);
+    };
+    armTimeout(1000);
     req.on('error', () => finish(signal.aborted ? 'cancelled' : 'network'));
     req.end(['GET', 'DELETE'].includes(config.method) ? undefined : '{}');
   });
