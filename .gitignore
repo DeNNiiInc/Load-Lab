@@ -11,3 +11,9 @@ accounts.json
 policy.json
 .snapshot-*/
 *.sqlite*
+
+# .NET native build & release artifacts
+dist/
+native/**/bin/
+native/**/obj/
+*.user
