@@ -677,7 +677,8 @@ public sealed partial class LoadLabServer : IAsyncDisposable
     {
         _closing = true;
         await _engine.DisposeAsync();
-        await _app.StopAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try { await _app.StopAsync(cts.Token); } catch (OperationCanceledException) { }
         await _app.DisposeAsync();
         _store.Dispose();
     }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using LoadLab.Core;
 
 int port = int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var ep) ? ep : 3000;
@@ -65,6 +66,7 @@ if (openBrowser)
 
 var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; tcs.TrySetResult(); };
+using var sigTerm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx => { ctx.Cancel = true; tcs.TrySetResult(); });
 AppDomain.CurrentDomain.ProcessExit += (_, _) => tcs.TrySetResult();
 await tcs.Task;
 return 0;

@@ -106,16 +106,21 @@ jobs:
           ./dist/release/load-lab-linux-x64 --version
           TMP=$(mktemp -d)
           cp dist/release/load-lab-linux-x64 "$TMP/load-lab-linux-x64"
-          "$TMP/load-lab-linux-x64" --port 34112 --data-dir "$TMP/data" &
+          "$TMP/load-lab-linux-x64" --port 34112 --data-dir "$TMP/data" >"$TMP/server.log" 2>&1 &
           PID=$!
-          for i in $(seq 1 30); do
+          for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:34112/health | grep -q '"status":"ok"'; then break; fi
             sleep 0.3
           done
           curl -sf http://127.0.0.1:34112/health | grep -q '"status":"ok"'
           curl -sf http://127.0.0.1:34112/ready | grep -q '"status":"ready"'
-          kill "$PID" || true
-          wait "$PID" || true
+          kill -TERM "$PID" 2>/dev/null || true
+          for i in $(seq 1 15); do
+            if ! kill -0 "$PID" 2>/dev/null; then break; fi
+            sleep 0.2
+          done
+          kill -KILL "$PID" 2>/dev/null || true
+          wait "$PID" 2>/dev/null || true
           rm -rf "$TMP"
       - uses: actions/upload-artifact@v4
         with:
