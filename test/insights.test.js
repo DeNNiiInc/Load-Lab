@@ -45,7 +45,7 @@ test('offline visits respect completion boundaries, think time and limits', () =
   );
   assert.throws(() => modelVisits(site, { users: 13 }));
   for (const pattern of ['random', 'ramp', 'burst', 'steady']) {
-    const model = modelVisits({ ...site, loadMs: 5178 }, { pattern, duration: 2 });
+    const model = modelVisits({ ...site, loadMs: 2500 }, { pattern, duration: 2 });
     assert.equal(model.completed, 0);
     assert.equal(model.started, model.unfinished);
   }

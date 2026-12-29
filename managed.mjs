@@ -10,6 +10,8 @@ await mkdir(dir, { recursive: true });
 const users = [newOperator(), { ...newOperator(), name: 'analyst', role: 'viewer' }];
 const capture = 'examples/example.com-observation.json';
 const site = readObservation(JSON.parse(await readFile(capture)));
+assert.equal(site.origin, 'https://example.com');
+assert.equal(site.synthetic, true);
 const app = await serve({ users });
 async function operate(route, body = {}) {
   const res = await fetch(app.origin + '/api/' + route, {
@@ -58,6 +60,8 @@ try {
       await click('sites');
       await click('sample');
       await page.getByText(new URL(site.origin).host, { exact: true }).waitFor();
+      assert.equal(await id('observationKind').textContent(), 'Synthetic sample');
+      await shot('observation');
       await id('capture').setInputFiles({
         name: 'visit.json',
         mimeType: 'application/json',
@@ -65,7 +69,7 @@ try {
       });
       await page.waitForFunction(() => !document.getElementById('downloadSite').disabled);
       await page.getByText(new URL(site.origin).host, { exact: true }).waitFor();
-      await shot('observation');
+      assert.equal(await id('observationKind').textContent(), 'Synthetic sample');
       for (const pattern of ['random', 'ramp', 'burst', 'steady']) {
         await id('shape').selectOption(pattern);
         const pending = page.waitForEvent('download');
