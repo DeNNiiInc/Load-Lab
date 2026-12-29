@@ -1,8 +1,8 @@
 {
   "name": "stress-testing-tool",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
-  "description": "Bounded workload testing for isolated local websites",
+  "description": "Bounded workload testing and enterprise performance reporting for isolated local websites",
   "type": "module",
   "engines": {
     "node": ">=24"

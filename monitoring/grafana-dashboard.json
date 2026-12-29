@@ -1,0 +1,61 @@
+{
+  "title": "Load Lab — Operational Overview",
+  "schemaVersion": 39,
+  "tags": ["load-lab", "performance"],
+  "timezone": "utc",
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Storage Health",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "loadlab_storage_healthy" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Uptime (s)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "loadlab_uptime_seconds" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Retained Reports",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "loadlab_reports_total" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Denied Credentials",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "loadlab_denied_credentials_total" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "API P95 Latency (ms)",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "loadlab_http_latency_p95_ms" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Event Loop Delay P99 (ms)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "loadlab_event_loop_delay_p99_ms" }]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Process Memory (RSS / Heap Used)",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 8 },
+      "targets": [
+        { "expr": "loadlab_process_rss_bytes", "legendFormat": "RSS" },
+        { "expr": "loadlab_process_heap_used_bytes", "legendFormat": "Heap Used" }
+      ]
+    }
+  ]
+}
