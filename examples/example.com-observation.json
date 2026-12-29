@@ -1,0 +1,35 @@
+{
+  "origin": "https://example.com",
+  "synthetic": true,
+  "observed": "2026-01-01T00:00:00.000Z",
+  "status": 200,
+  "ttfbMs": 180,
+  "domMs": 850,
+  "loadMs": 1400,
+  "resources": [
+    {
+      "ms": 85,
+      "bytes": 4096
+    },
+    {
+      "ms": 125,
+      "bytes": 8192
+    },
+    {
+      "ms": 190,
+      "bytes": 16384
+    },
+    {
+      "ms": 280,
+      "bytes": 32768
+    },
+    {
+      "ms": 330,
+      "bytes": 65536
+    },
+    {
+      "ms": 410,
+      "bytes": 131072
+    }
+  ]
+}

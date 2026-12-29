@@ -1,0 +1,41 @@
+# made by 100x verify mutate
+# command: node --test test/enterprise.test.js
+# defect: enterprise.js:66 edit: skip signed tenant binding
+# exit: 1
+# digest: 64762ddd446b6182
+FAIL  tenancy. a planted defect made the check fail at enterprise.js:66: edit: skip signed tenant binding (exit 1)
+✖ tenant-bound signed access, offline revocation, sealed database, backup and recovery (79.7989ms)
+Access keys are in <tmp>\enterprise-joGrap\accounts.json
+Load Lab is ready at http://127.0.0.1:56355
+Service interrupted. Restart attempt 1 of 5.
+Access keys are in <tmp>\enterprise-joGrap\accounts.json
+Load Lab is ready at http://127.0.0.1:56361
+✔ supervisor replaces a failed process and never resumes interrupted traffic (780.3539ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 975.7497
+
+✖ failing tests:
+
+test at test\enterprise.test.js:19:1
+✖ tenant-bound signed access, offline revocation, sealed database, backup and recovery (79.7989ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  200 !== 401
+  
+      at TestContext.<anonymous> (file://<project>/test/enterprise.test.js:80:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 401,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

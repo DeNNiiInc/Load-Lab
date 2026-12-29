@@ -1,0 +1,36 @@
+# made by 100x verify mutate
+# command: node --test --test-name-pattern=ceiling test/web.test.js
+# defect: engine.js:153 edit: report deadline as manual stop
+# exit: 1
+# digest: 2c6987951768e80d
+FAIL  lifetime. a planted defect made the check fail at engine.js:153: edit: report deadline as manual stop (exit 1)
+✖ all fixture visits and assets count within the same request ceiling (2037.5086ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2102.6325
+
+✖ failing tests:
+
+test at test\web.test.js:94:1
+✖ all fixture visits and assets count within the same request ceiling (2037.5086ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'stopped'
+  - 'completed'
+  
+      at TestContext.<anonymous> (file://<project>/test/web.test.js:99:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'stopped',
+    expected: 'completed',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

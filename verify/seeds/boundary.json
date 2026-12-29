@@ -1,0 +1,1 @@
+[{"file":"proxy-server.js","find":"req.headers['x-load-lab'] !== 'dashboard'","replace":"false","why":"omit custom header check"}]

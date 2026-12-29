@@ -1,0 +1,1 @@
+[{"file":"proxy-server.js","find":"identity.role !== 'operator'","replace":"false","why":"drop operator guard"}]

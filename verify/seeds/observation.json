@@ -1,0 +1,1 @@
+[{"file":"insights.js","find":"origin: url.origin","replace":"origin: url.href","why":"preserve sensitive path in imported summary"}]

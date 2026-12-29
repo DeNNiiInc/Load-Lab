@@ -1,0 +1,1 @@
+[{"file":"engine.js","find":"return finish(r, 'completed')","replace":"return finish(r, 'stopped')","why":"report deadline as manual stop"}]

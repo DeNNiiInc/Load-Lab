@@ -1,0 +1,1 @@
+[{"file":"engine.js","find":"action === 'pause' && r.state === 'running'","replace":"action === 'pause'","why":"allow duplicate pause"}]
