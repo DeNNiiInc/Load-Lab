@@ -23,3 +23,7 @@
   - `e2e.mjs`, `managed.mjs`, `registry.mjs`, `enterprise-e2e.mjs`: **passed across Chromium, Firefox, and WebKit** (zero external requests, zero overflow down to 320px).
   - `npm.cmd run test:soak`: **1,139 completed, 0 failed, 1 cancelled, 18.98 req/s, P50 104 ms, P95 173 ms, P99 187 ms, pass: true**.
 - Completed full v2.3.0 documentation suite (17 docs; `DOMAIN-VERIFICATION.md` deferred per workspace rule).
+
+## 2026-12-29 — Repository Renamed
+- GitHub repository renamed from `DeNNiiInc/Website-Stress-Test` to `DeNNiiInc/Load-Lab`.
+- Updated local `origin` remote and repository URLs in `INSTALLATION.md` and `CLAUDE.md`.
